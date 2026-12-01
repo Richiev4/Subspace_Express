@@ -1,0 +1,6 @@
+{
+  "name": "Subspace Express",
+  "description": "Audio-reactive 3D WebGL cosmic tunnel and open-universe music visualizer with built-in progressive trance synthesizer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

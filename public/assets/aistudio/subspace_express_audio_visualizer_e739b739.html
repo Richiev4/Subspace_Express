@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subspace Express - Audio-Reactive Cosmic Visualizer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        * {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #030308;
+            font-family: 'Rajdhani', sans-serif;
+            color: #e2e8f0;
+        }
+        .font-orbitron {
+            font-family: 'Orbitron', sans-serif;
+        }
+        canvas#webgl-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+        }
+        /* Custom Glassmorphic Styling */
+        .glass-panel {
+            background: rgba(10, 15, 30, 0.65);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(0, 240, 255, 0.05);
+        }
+        .glass-pill {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        /* Glow FX */
+        .glow-cyan {
+            text-shadow: 0 0 10px rgba(0, 240, 255, 0.7), 0 0 20px rgba(0, 240, 255, 0.4);
+        }
+        .glow-magenta {
+            text-shadow: 0 0 10px rgba(255, 0, 128, 0.7), 0 0 20px rgba(255, 0, 128, 0.4);
+        }
+        .box-glow-cyan {
+            box-shadow: 0 0 15px rgba(0, 240, 255, 0.3), inset 0 0 15px rgba(0, 240, 255, 0.15);
+        }
+        
+        /* Custom Range Input */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 9999px;
+            height: 6px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #00f0ff;
+            box-shadow: 0 0 10px #00f0ff;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.3);
+        }
+
+        /* Pulsing & Transitions */
+        .animate-subtle-pulse {
+            animation: pulse-glow 3s infinite alternate ease-in-out;
+        }
+        @keyframes pulse-glow {
+            0% { opacity: 0.7; box-shadow: 0 0 10px rgba(0,240,255,0.2); }
+            100% { opacity: 1; box-shadow: 0 0 25px rgba(0,240,255,0.5); }
+        }
+
+        /* Drag Overlay */
+        #drop-overlay.drag-over {
+            opacity: 1 !important;
+            pointer-events: auto !important;
+            border-color: #00f0ff !important;
+            background: rgba(0, 240, 255, 0.12) !important;
+        }
+
+        /* Hide scrollbars */
+        ::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="w-screen h-screen overflow-hidden select-none bg-black">
+
+    <!-- WebGL Render Canvas -->
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Fullscreen Drag & Drop Zone Overlay (Hidden when not dragging) -->
+    <div id="drop-overlay" class="fixed inset-0 z-50 pointer-events-none opacity-0 transition-all duration-300 flex flex-col items-center justify-center border-4 border-dashed border-cyan-500/40 bg-black/80 backdrop-blur-md">
+        <div class="text-center p-8 glass-panel rounded-3xl max-w-md border-cyan-400/50">
+            <svg class="w-20 h-20 mx-auto text-cyan-400 mb-4 animate-bounce" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+            </svg>
+            <h3 class="font-orbitron text-2xl font-bold text-cyan-300 tracking-wider mb-2">ENGAGE AUDIO STREAM</h3>
+            <p class="text-slate-300 text-sm">Drop your local track file anywhere to map its frequencies to the subspace warp engine.</p>
+            <p class="text-xs text-cyan-400/70 mt-3 font-mono">SUPPORTS: MP3, WAV, FLAC, OGG, M4A</p>
+        </div>
+    </div>
+
+    <!-- UI Overlay Layer -->
+    <div id="hud-layer" class="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-4 sm:p-6 transition-opacity duration-500">
+        
+        <!-- TOP HEADER & STATUS BAR -->
+        <div class="flex flex-wrap items-center justify-between gap-4 pointer-events-auto">
+            <!-- Brand Title -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/30 border border-cyan-300/40">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-orbitron font-black text-xl sm:text-2xl tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-100 to-fuchsia-400">
+                        SUBSPACE<span class="text-cyan-400 font-light ml-1">EXPRESS</span>
+                    </h1>
+                    <p class="text-xs font-mono text-cyan-300/70 tracking-wider uppercase">Audio-Reactive Warp Transit System</p>
+                </div>
+            </div>
+
+            <!-- Live State Indicator Badge -->
+            <div class="flex items-center gap-3">
+                <div id="state-pill" class="glass-pill px-4 py-2 rounded-full flex items-center gap-2.5 border border-cyan-500/40 shadow-lg shadow-cyan-950/50">
+                    <span id="state-dot" class="w-3 h-3 rounded-full bg-cyan-400 animate-ping"></span>
+                    <span id="state-text" class="font-orbitron text-xs sm:text-sm font-bold tracking-widest text-cyan-300">
+                        INITIALIZING ENGINE
+                    </span>
+                </div>
+
+                <!-- Hide HUD Button -->
+                <button id="btn-toggle-hud" class="glass-pill p-2.5 rounded-full text-slate-300 hover:text-cyan-300 hover:border-cyan-400/50 transition" title="Toggle HUD (Key: H)">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- INITIAL WELCOME / LOAD PROMPT CARD (Visible when no audio is playing) -->
+        <div id="welcome-card" class="self-center my-auto pointer-events-auto max-w-md w-full glass-panel p-6 sm:p-8 rounded-3xl text-center border-cyan-500/30 animate-subtle-pulse">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-cyan-500/10 border border-cyan-400/30 flex items-center justify-center text-cyan-400">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12 0c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+                </svg>
+            </div>
+            <h2 class="font-orbitron text-xl sm:text-2xl font-bold text-white mb-2 tracking-wide">ENTER THE MUSIC JOURNEY</h2>
+            <p class="text-slate-300 text-sm mb-6 leading-relaxed">
+                Experience your dance & trance tracks as a continuous cosmic velocity tunnel that opens into weightless universes during breakdowns.
+            </p>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button id="btn-demo" class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-orbitron font-bold text-xs sm:text-sm tracking-wider shadow-lg shadow-cyan-500/25 transition transform active:scale-95 flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    PLAY DEMO SYNTH
+                </button>
+
+                <label class="flex-1 py-3 px-4 rounded-xl glass-pill hover:bg-slate-800/80 cursor-pointer text-cyan-300 font-orbitron font-bold text-xs sm:text-sm tracking-wider border border-cyan-500/40 hover:border-cyan-400 transition transform active:scale-95 flex items-center justify-center gap-2 text-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                    LOAD MY TRACK
+                    <input type="file" id="file-input" accept="audio/*" class="hidden">
+                </label>
+            </div>
+            <p class="text-xs text-slate-400 mt-4">Or drag and drop any audio file anywhere on screen</p>
+        </div>
+
+        <!-- BOTTOM HUD CONTROLS DOCK -->
+        <div id="controls-dock" class="pointer-events-auto glass-panel p-4 sm:p-5 rounded-2xl max-w-4xl w-full mx-auto border-cyan-500/30">
+            
+            <!-- Timeline & Spectrum Bar -->
+            <div class="mb-3">
+                <div class="flex justify-between items-center text-xs font-mono text-cyan-300/80 mb-1.5">
+                    <span id="track-title" class="truncate font-semibold max-w-[200px] sm:max-w-md text-white">No Track Loaded</span>
+                    <div class="flex items-center gap-2">
+                        <span id="time-current">00:00</span>
+                        <span>/</span>
+                        <span id="time-total">00:00</span>
+                    </div>
+                </div>
+
+                <div class="relative flex items-center group">
+                    <input type="range" id="seek-bar" min="0" max="100" value="0" step="0.1" class="w-full cursor-pointer z-10">
+                    <div id="seek-progress" class="absolute left-0 h-1.5 bg-gradient-to-r from-cyan-500 to-fuchsia-500 rounded-full pointer-events-none" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <!-- Main Control Buttons & Inputs -->
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                
+                <!-- Playback controls -->
+                <div class="flex items-center gap-2">
+                    <button id="btn-play" class="w-10 h-10 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black flex items-center justify-center font-bold shadow-md shadow-cyan-500/40 transition active:scale-95">
+                        <svg id="icon-play" class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg id="icon-pause" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+
+                    <!-- Volume slider with icon -->
+                    <div class="flex items-center gap-2 bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-700/50">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072M18.364 5.636a9 9 0 010 12.728M11 5L6 9H2v6h4l5 4V5z"/>
+                        </svg>
+                        <input type="range" id="slider-volume" min="0" max="1" step="0.01" value="0.85" class="w-16 sm:w-20">
+                    </div>
+                </div>
+
+                <!-- Audio Spectrum Mini Canvas -->
+                <div class="hidden md:flex items-center justify-center bg-slate-950/80 px-3 py-1 rounded-xl border border-cyan-500/20">
+                    <canvas id="mini-spectrum" width="140" height="26" class="w-[140px] h-[26px]"></canvas>
+                </div>
+
+                <!-- Audio Sensitivity & Color Preset controls -->
+                <div class="flex items-center gap-3">
+                    
+                    <!-- Audio Sensitivity -->
+                    <div class="flex items-center gap-2 text-xs font-mono text-slate-300 bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-700/50">
+                        <span class="text-cyan-400">SENS</span>
+                        <input type="range" id="slider-sensitivity" min="0.5" max="2.5" step="0.1" value="1.2" class="w-14 sm:w-20">
+                    </div>
+
+                    <!-- Visual Palette Selector -->
+                    <select id="select-theme" class="bg-slate-900/80 text-cyan-300 text-xs font-mono px-3 py-2 rounded-xl border border-cyan-500/30 focus:outline-none focus:border-cyan-400 cursor-pointer">
+                        <option value="cyberpunk">Cyberpunk Neon</option>
+                        <option value="cosmic">Cosmic Violet</option>
+                        <option value="solar">Solar Flare</option>
+                        <option value="deepspace">Deep Azure</option>
+                    </select>
+
+                    <!-- Load Button -->
+                    <label class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 cursor-pointer border border-cyan-500/30 transition" title="Load Audio File">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        <input type="file" id="file-input-dock" accept="audio/*" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Hidden HUD Floating Re-enable Button -->
+        <button id="btn-show-hud" class="fixed top-6 right-6 pointer-events-auto hidden glass-pill p-3 rounded-full text-cyan-400 border border-cyan-500/50 hover:bg-cyan-950/50 shadow-lg shadow-cyan-500/20 transition">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858-5.908a10.05 10.05 0 012.122-.363c4.478 0 8.268 2.943 9.542 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21M3 3l18 18"/>
+            </svg>
+        </button>
+
+    </div>
+
+    <!-- MAIN APP SCRIPT -->
+    <script>
+        /**
+         * SUBSPACE EXPRESS - Audio Reactive WebGL Engine
+         * Full Single-File Implementation
+         */
+
+        // --- GLOBAL APP STATE ---
+        const AppState = {
+            isPlaying: false,
+            audioSourceType: null, // 'user' or 'demo'
+            audioContext: null,
+            analyserNode: null,
+            gainNode: null,
+            audioElement: null,
+            demoSynth: null,
+            audioBuffer: null,
+            
+            // Frequency Energy Metrics
+            bassEnergy: 0,
+            midEnergy: 0,
+            highEnergy: 0,
+            overallEnergy: 0,
+            rollingBassAvg: 0.1,
+            sensitivity: 1.2,
+
+            // Travel Visual State
+            // 'TUNNEL' (Beat/Groove) | 'BREAKDOWN' (Open Universe) | 'BUILDUP' (Warp Transition)
+            visualState: 'TUNNEL',
+            stateProgress: 1.0, // 0 to 1 smooth transition weight
+            breakdownTimer: 0,
+            buildupTimer: 0,
+
+            // Color Themes
+            theme: 'cyberpunk',
+            palettes: {
+                cyberpunk: { tunnel: 0x00f0ff, accent: 0xff007f, star: 0x7000ff, nebula: 0x001133 },
+                cosmic: { tunnel: 0x8a2be2, accent: 0x00ffff, star: 0xff00cc, nebula: 0x15002a },
+                solar: { tunnel: 0xffaa00, accent: 0xff0044, star: 0xffffaa, nebula: 0x2a0800 },
+                deepspace: { tunnel: 0x00d2ff, accent: 0x3a7bd5, star: 0xffffff, nebula: 0x021b2b }
+            }
+        };
+
+        // --- WEBGL / THREE.JS SETUP ---
+        const canvas = document.getElementById('webgl-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x030308, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 0, 0);
+
+        // --- VISUAL OBJECTS CREATION ---
+        
+        // 1. Procedural Curved Tunnel Path
+        const tunnelSegments = 120;
+        const tunnelRadius = 7.5;
+        const curvePoints = [];
+        for (let i = 0; i < 60; i++) {
+            const z = -i * 12;
+            const x = Math.sin(i * 0.18) * 10;
+            const y = Math.cos(i * 0.14) * 8;
+            curvePoints.push(new THREE.Vector3(x, y, z));
+        }
+        const tunnelCurve = new THREE.CatmullRomCurve3(curvePoints);
+        
+        // Tunnel Mesh Wireframe Geometry
+        const tunnelGeo = new THREE.TubeGeometry(tunnelCurve, tunnelSegments, tunnelRadius, 16, false);
+        const tunnelMat = new THREE.MeshBasicMaterial({
+            color: 0x00f0ff,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.65,
+            side: THREE.BackSide
+        });
+        const tunnelMesh = new THREE.Mesh(tunnelGeo, tunnelMat);
+        scene.add(tunnelMesh);
+
+        // Concentric Tunnel Light Rings
+        const ringCount = 45;
+        const ringGroup = new THREE.Group();
+        const rings = [];
+
+        const ringGeo = new THREE.TorusGeometry(tunnelRadius * 0.95, 0.12, 8, 32);
+        for (let i = 0; i < ringCount; i++) {
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: 0xff007f,
+                wireframe: false,
+                transparent: true,
+                opacity: 0.8
+            });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            const u = i / ringCount;
+            const pos = tunnelCurve.getPointAt(u);
+            const tangent = tunnelCurve.getTangentAt(u);
+            ring.position.copy(pos);
+            ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent);
+            ring.userData = { uProgress: u, baseScale: 1.0 };
+            ringGroup.add(ring);
+            rings.push(ring);
+        }
+        scene.add(ringGroup);
+
+        // 2. Open Universe Particles (Starfield & Nebula)
+        const starCount = 3500;
+        const starGeo = new THREE.BufferGeometry();
+        const starPositions = new Float32Array(starCount * 3);
+        const starColors = new Float32Array(starCount * 3);
+        const starSizes = new Float32Array(starCount);
+
+        for (let i = 0; i < starCount; i++) {
+            starPositions[i * 3] = (Math.random() - 0.5) * 600;
+            starPositions[i * 3 + 1] = (Math.random() - 0.5) * 600;
+            starPositions[i * 3 + 2] = (Math.random() - 0.5) * 800 - 200;
+
+            const c = new THREE.Color().setHSL(0.5 + Math.random() * 0.3, 0.8, 0.7);
+            starColors[i * 3] = c.r;
+            starColors[i * 3 + 1] = c.g;
+            starColors[i * 3 + 2] = c.b;
+
+            starSizes[i] = Math.random() * 2.5 + 0.5;
+        }
+
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+
+        const starMat = new THREE.PointsMaterial({
+            size: 2.0,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.8,
+            blending: THREE.AdditiveBlending
+        });
+        const starField = new THREE.Points(starGeo, starMat);
+        scene.add(starField);
+
+        // 3. Floating Portal Ring (For Open Universe Destination)
+        const portalGeo = new THREE.TorusGeometry(18, 0.6, 16, 64);
+        const portalMat = new THREE.MeshBasicMaterial({
+            color: 0x00f0ff,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.3,
+            blending: THREE.AdditiveBlending
+        });
+        const portalRing = new THREE.Mesh(portalGeo, portalMat);
+        portalRing.position.set(0, 0, -350);
+        scene.add(portalRing);
+
+        // 4. Speed Lines / Cosmic Dust Streaks
+        const streakCount = 300;
+        const streakGeo = new THREE.BufferGeometry();
+        const streakPos = new Float32Array(streakCount * 6); // 2 vertices per line
+        for(let i = 0; i < streakCount; i++) {
+            const x = (Math.random() - 0.5) * 40;
+            const y = (Math.random() - 0.5) * 40;
+            const z = -Math.random() * 300;
+            streakPos[i*6] = x; streakPos[i*6+1] = y; streakPos[i*6+2] = z;
+            streakPos[i*6+3] = x; streakPos[i*6+4] = y; streakPos[i*6+5] = z - 6;
+        }
+        streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPos, 3));
+        const streakMat = new THREE.LineBasicMaterial({
+            color: 0x00f0ff,
+            transparent: true,
+            opacity: 0.4,
+            blending: THREE.AdditiveBlending
+        });
+        const speedStreaks = new THREE.LineSegments(streakGeo, streakMat);
+        scene.add(speedStreaks);
+
+
+        // --- WEB AUDIO API & ANALYZER ENGINE ---
+        function initAudioContext() {
+            if (!AppState.audioContext) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                AppState.audioContext = new AudioCtx();
+
+                AppState.analyserNode = AppState.audioContext.createAnalyser();
+                AppState.analyserNode.fftSize = 1024;
+                AppState.analyserNode.smoothingTimeConstant = 0.82;
+
+                AppState.gainNode = AppState.audioContext.createGain();
+                AppState.gainNode.gain.value = 0.85;
+
+                AppState.gainNode.connect(AppState.audioContext.destination);
+            }
+            if (AppState.audioContext.state === 'suspended') {
+                AppState.audioContext.resume();
+            }
+        }
+
+        // Handle Audio Analysis Data
+        const frequencyData = new Uint8Array(512);
+
+        function analyzeAudio() {
+            if (!AppState.analyserNode || !AppState.isPlaying) {
+                AppState.bassEnergy *= 0.92;
+                AppState.midEnergy *= 0.92;
+                AppState.highEnergy *= 0.92;
+                AppState.overallEnergy *= 0.92;
+                return;
+            }
+
+            AppState.analyserNode.getByteFrequencyData(frequencyData);
+
+            // Frequency Bin Splits
+            // Sub-bass / Kick: bins 1 to 14 (approx 20-140Hz)
+            // Mid / Synth: bins 15 to 180 (approx 140-1800Hz)
+            // High / Hats: bins 181 to 450 (approx 1800-14000Hz)
+
+            let bassSum = 0, midSum = 0, highSum = 0, totalSum = 0;
+
+            for (let i = 0; i < 14; i++) bassSum += frequencyData[i];
+            for (let i = 14; i < 180; i++) midSum += frequencyData[i];
+            for (let i = 180; i < 450; i++) highSum += frequencyData[i];
+            for (let i = 0; i < frequencyData.length; i++) totalSum += frequencyData[i];
+
+            const sens = AppState.sensitivity;
+            AppState.bassEnergy = (bassSum / (14 * 255)) * sens;
+            AppState.midEnergy = (midSum / (166 * 255)) * sens;
+            AppState.highEnergy = (highSum / (270 * 255)) * sens;
+            AppState.overallEnergy = (totalSum / (frequencyData.length * 255)) * sens;
+
+            // Smooth rolling bass average for baseline comparison
+            AppState.rollingBassAvg = AppState.rollingBassAvg * 0.96 + AppState.bassEnergy * 0.04;
+
+            // --- STATE MACHINE LOGIC (Tunnel vs Breakdown vs Buildup) ---
+            detectVisualState();
+        }
+
+        function detectVisualState() {
+            const b = AppState.bassEnergy;
+            const m = AppState.midEnergy;
+            const rolling = AppState.rollingBassAvg;
+
+            // Breakdown Condition: Bass energy drops significantly below average, but ambient mids/highs persist
+            if (AppState.visualState === 'TUNNEL') {
+                if (b < rolling * 0.45 && b < 0.12 && m > 0.02) {
+                    AppState.breakdownTimer++;
+                    if (AppState.breakdownTimer > 35) { // Sustained low bass (~0.6s)
+                        setVisualState('BREAKDOWN');
+                        AppState.breakdownTimer = 0;
+                    }
+                } else {
+                    AppState.breakdownTimer = Math.max(0, AppState.breakdownTimer - 1);
+                }
+            } 
+            else if (AppState.visualState === 'BREAKDOWN') {
+                // Buildup / Re-entry Condition: High-frequency build or returning mid energy
+                if (m > 0.15 || b > rolling * 0.8) {
+                    AppState.buildupTimer++;
+                    if (AppState.buildupTimer > 20) {
+                        setVisualState('BUILDUP');
+                        AppState.buildupTimer = 0;
+                    }
+                }
+            }
+            else if (AppState.visualState === 'BUILDUP') {
+                // Beat Drop Condition: Sudden kick/bass burst locks back into tunnel
+                if (b > rolling * 0.95 || b > 0.25) {
+                    setVisualState('TUNNEL');
+                }
+            }
+        }
+
+        function setVisualState(newState) {
+            if (AppState.visualState === newState) return;
+            AppState.visualState = newState;
+            
+            const statePill = document.getElementById('state-pill');
+            const stateText = document.getElementById('state-text');
+            const stateDot = document.getElementById('state-dot');
+
+            if (newState === 'TUNNEL') {
+                stateText.innerText = 'STATE: HYPERSPACE TUNNEL';
+                stateText.className = 'font-orbitron text-xs sm:text-sm font-bold tracking-widest text-cyan-300';
+                statePill.className = 'glass-pill px-4 py-2 rounded-full flex items-center gap-2.5 border border-cyan-500/40 shadow-lg shadow-cyan-950/50';
+                stateDot.className = 'w-3 h-3 rounded-full bg-cyan-400 animate-ping';
+            } else if (newState === 'BREAKDOWN') {
+                stateText.innerText = 'STATE: OPEN UNIVERSE';
+                stateText.className = 'font-orbitron text-xs sm:text-sm font-bold tracking-widest text-fuchsia-300';
+                statePill.className = 'glass-pill px-4 py-2 rounded-full flex items-center gap-2.5 border border-fuchsia-500/40 shadow-lg shadow-fuchsia-950/50';
+                stateDot.className = 'w-3 h-3 rounded-full bg-fuchsia-400 animate-pulse';
+            } else if (newState === 'BUILDUP') {
+                stateText.innerText = 'STATE: WARP ALIGNMENT';
+                stateText.className = 'font-orbitron text-xs sm:text-sm font-bold tracking-widest text-amber-300';
+                statePill.className = 'glass-pill px-4 py-2 rounded-full flex items-center gap-2.5 border border-amber-500/40 shadow-lg shadow-amber-950/50';
+                stateDot.className = 'w-3 h-3 rounded-full bg-amber-400 animate-bounce';
+            }
+        }
+
+
+        // --- PROCEDURAL PROGRESSIVE TRANCE DEMO SYNTHESIZER ---
+        // Generates rolling progressive trance synth, bassline, and structured breakdown loop out of pure Web Audio API oscillators!
+        class ProceduralTranceEngine {
+            constructor() {
+                this.timer = null;
+                this.step = 0;
+                this.tempo = 138;
+            }
+
+            start() {
+                initAudioContext();
+                this.stop();
+
+                const ctx = AppState.audioContext;
+                const secondsPerBeat = 60.0 / this.tempo;
+                const stepTime = secondsPerBeat / 4; // 16th notes
+
+                this.timer = setInterval(() => {
+                    if (!AppState.isPlaying) return;
+                    this.playStep(ctx, ctx.currentTime);
+                    this.step = (this.step + 1) % 256; // 16 Bar Loop Cycle
+                }, stepTime * 1000);
+            }
+
+            stop() {
+                if (this.timer) clearInterval(this.timer);
+                this.step = 0;
+            }
+
+            playStep(ctx, now) {
+                const step = this.step;
+                const bar = Math.floor(step / 16);
+
+                // Bar Structure:
+                // Bars 0-7:  Full Beat & Rolling Bassline (TUNNEL)
+                // Bars 8-11: Breakdown - Kick & Bass Drop out, Ambient Pad & Lead sweep (OPEN UNIVERSE)
+                // Bars 12-15: Buildup - Snare roll, Pitch Sweep, Leading to Drop (WARP ALIGNMENT)
+                const isBreakdown = (bar >= 8 && bar <= 11);
+                const isBuildup = (bar >= 12 && bar <= 14);
+
+                // 1. Kick Drum (4-on-the-floor) - Silent during breakdown
+                if (!isBreakdown && step % 4 === 0) {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.frequency.setValueAtTime(140, now);
+                    osc.frequency.exponentialRampToValueAtTime(38, now + 0.08);
+                    gain.gain.setValueAtTime(1.0, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+                    osc.connect(gain);
+                    gain.connect(AppState.analyserNode);
+                    AppState.analyserNode.connect(AppState.gainNode);
+                    osc.start(now);
+                    osc.stop(now + 0.15);
+                }
+
+                // 2. Rolling Off-Beat Bass (16th notes) - Silent in breakdown
+                if (!isBreakdown && step % 4 !== 0) {
+                    const osc = ctx.createOscillator();
+                    const filter = ctx.createBiquadFilter();
+                    const gain = ctx.createGain();
+
+                    osc.type = 'sawtooth';
+                    const bassNotes = [36, 36, 36, 36, 41, 41, 39, 39]; // C1, F1, D#1
+                    const note = bassNotes[Math.floor(bar % bassNotes.length)];
+                    osc.frequency.setValueAtTime(440 * Math.pow(2, (note - 69) / 12), now);
+
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(350 + (AppState.bassEnergy * 400), now);
+
+                    gain.gain.setValueAtTime(0.45, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+
+                    osc.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(AppState.analyserNode);
+                    osc.start(now);
+                    osc.stop(now + 0.09);
+                }
+
+                // 3. Ambient Trance Synth Pad / Arp (Plays always, swells in breakdown)
+                if (step % 2 === 0 || isBreakdown) {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    const filter = ctx.createBiquadFilter();
+
+                    osc.type = isBreakdown ? 'sine' : 'sawtooth';
+                    const arpNotes = [60, 63, 67, 70, 72, 75, 79]; // Cm9 Arpeggio
+                    const note = arpNotes[(step + bar) % arpNotes.length];
+                    osc.frequency.setValueAtTime(440 * Math.pow(2, (note - 69) / 12), now);
+
+                    filter.type = 'bandpass';
+                    const cutoff = isBreakdown ? 800 + Math.sin(now) * 400 : 1800 + (step % 16) * 150;
+                    filter.frequency.setValueAtTime(cutoff, now);
+
+                    const vol = isBreakdown ? 0.35 : 0.15;
+                    gain.gain.setValueAtTime(vol, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + (isBreakdown ? 0.4 : 0.12));
+
+                    osc.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(AppState.analyserNode);
+                    osc.start(now);
+                    osc.stop(now + 0.4);
+                }
+
+                // 4. Buildup Riser Sweep / Snare Roll
+                if (isBuildup && step % 2 === 0) {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(200 + (step % 32) * 25, now);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+
+                    osc.connect(gain);
+                    gain.connect(AppState.analyserNode);
+                    osc.start(now);
+                    osc.stop(now + 0.08);
+                }
+            }
+        }
+
+        const demoSynthEngine = new ProceduralTranceEngine();
+
+
+        // --- ANIMATION & RENDER LOOP ---
+        let cameraProgress = 0;
+        const cameraSpeedBase = 0.0015;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Analyze audio spectrum data
+            analyzeAudio();
+
+            // Smooth Interpolation of Visual State Weights
+            const targetWeight = (AppState.visualState === 'TUNNEL') ? 1.0 : (AppState.visualState === 'BUILDUP' ? 0.4 : 0.0);
+            AppState.stateProgress += (targetWeight - AppState.stateProgress) * 0.04;
+
+            const stateProg = AppState.stateProgress; // 1 = Full Tunnel, 0 = Full Open Universe
+
+            // 1. Camera Flight Motion through Curved Tunnel
+            let speedMultiplier = 1.0;
+            if (AppState.visualState === 'TUNNEL') {
+                speedMultiplier = 1.0 + AppState.bassEnergy * 1.5;
+            } else if (AppState.visualState === 'BREAKDOWN') {
+                speedMultiplier = 0.25; // Weightless floating drift
+            } else if (AppState.visualState === 'BUILDUP') {
+                speedMultiplier = 2.2; // Warp acceleration
+            }
+
+            if (AppState.isPlaying) {
+                cameraProgress += cameraSpeedBase * speedMultiplier;
+                if (cameraProgress >= 1) cameraProgress -= 1;
+            }
+
+            // Calculate position & rotation along curve
+            const camPos = tunnelCurve.getPointAt(cameraProgress);
+            const lookAtPos = tunnelCurve.getPointAt((cameraProgress + 0.03) % 1);
+            
+            camera.position.copy(camPos);
+            camera.lookAt(lookAtPos);
+
+            // Audio-reactive FOV Zoom Kick
+            camera.fov = 65 + AppState.bassEnergy * 12 + (1.0 - stateProg) * 15;
+            camera.updateProjectionMatrix();
+
+            // 2. Tunnel & Ring Animations
+            tunnelMat.opacity = 0.15 + stateProg * 0.55 + AppState.midEnergy * 0.2;
+            tunnelMat.wireframe = true;
+
+            const activePalette = AppState.palettes[AppState.theme];
+            tunnelMat.color.setHex(activePalette.tunnel);
+
+            // Pulse rings with bass & audio spectrum
+            rings.forEach((ring, idx) => {
+                const ringBass = AppState.bassEnergy;
+                const scale = 1.0 + Math.sin(idx * 0.5 + Date.now() * 0.005) * 0.08 + (ringBass * 0.25 * stateProg);
+                ring.scale.set(scale, scale, scale);
+                
+                ring.material.opacity = (0.2 + stateProg * 0.65) * (0.5 + 0.5 * Math.sin(idx + Date.now() * 0.003));
+                ring.material.color.setHex(idx % 2 === 0 ? activePalette.tunnel : activePalette.accent);
+                
+                // Expand rings outwards during breakdown dissolution
+                const expandFactor = 1.0 + (1.0 - stateProg) * 2.5;
+                ring.scale.multiplyScalar(expandFactor);
+            });
+
+            // 3. Open Universe Starfield & Nebula Pulsing
+            starMat.opacity = 0.3 + (1.0 - stateProg) * 0.6 + AppState.highEnergy * 0.3;
+            starField.rotation.z += 0.0005 + (1.0 - stateProg) * 0.001;
+
+            // Portal Ring Alignment Animation
+            if (AppState.visualState === 'BREAKDOWN' || AppState.visualState === 'BUILDUP') {
+                portalRing.visible = true;
+                portalRing.rotation.z += 0.01;
+                portalRing.material.opacity = 0.3 + (1.0 - stateProg) * 0.5;
+                portalRing.material.color.setHex(activePalette.accent);
+                
+                const pScale = 1.0 + Math.sin(Date.now() * 0.003) * 0.15 + AppState.midEnergy * 0.5;
+                portalRing.scale.set(pScale, pScale, pScale);
+                portalRing.position.z = camera.position.z - 120 + (1.0 - stateProg) * 40;
+            } else {
+                portalRing.visible = false;
+            }
+
+            // Speed Streaks opacity based on velocity
+            streakMat.opacity = (speedMultiplier - 0.2) * 0.3 * stateProg;
+            speedStreaks.position.copy(camera.position);
+
+            // Render 3D Scene
+            renderer.render(scene, camera);
+
+            // Render HUD Mini Spectrum
+            drawMiniSpectrum();
+        }
+
+
+        // --- MINI AUDIO SPECTRUM VISUALIZER CANVAS ---
+        const miniCanvas = document.getElementById('mini-spectrum');
+        const miniCtx = miniCanvas.getContext('2d');
+
+        function drawMiniSpectrum() {
+            miniCtx.clearRect(0, 0, miniCanvas.width, miniCanvas.height);
+            if (!AppState.analyserNode || !AppState.isPlaying) return;
+
+            const barCount = 20;
+            const barWidth = miniCanvas.width / barCount;
+
+            for (let i = 0; i < barCount; i++) {
+                const sampleIdx = i * 8;
+                const val = (frequencyData[sampleIdx] || 0) / 255;
+                const h = val * miniCanvas.height;
+
+                const gradient = miniCtx.createLinearGradient(0, miniCanvas.height, 0, 0);
+                gradient.addColorStop(0, '#00f0ff');
+                gradient.addColorStop(1, '#ff007f');
+
+                miniCtx.fillStyle = gradient;
+                miniCtx.fillRect(i * barWidth, miniCanvas.height - h, barWidth - 1.5, h);
+            }
+        }
+
+
+        // --- AUDIO PLAYBACK CONTROLLER ---
+        function loadUserAudioFile(file) {
+            initAudioContext();
+            demoSynthEngine.stop();
+            AppState.audioSourceType = 'user';
+
+            if (AppState.audioElement) {
+                AppState.audioElement.pause();
+                AppState.audioElement.src = '';
+            }
+
+            const objectUrl = URL.createObjectURL(file);
+            AppState.audioElement = new Audio();
+            AppState.audioElement.src = objectUrl;
+
+            document.getElementById('track-title').innerText = file.name;
+
+            const sourceNode = AppState.audioContext.createMediaElementSource(AppState.audioElement);
+            sourceNode.connect(AppState.analyserNode);
+            AppState.analyserNode.connect(AppState.gainNode);
+
+            AppState.audioElement.addEventListener('loadedmetadata', () => {
+                document.getElementById('time-total').innerText = formatTime(AppState.audioElement.duration);
+            });
+
+            AppState.audioElement.addEventListener('timeupdate', () => {
+                const curr = AppState.audioElement.currentTime;
+                const dur = AppState.audioElement.duration || 1;
+                document.getElementById('time-current').innerText = formatTime(curr);
+                document.getElementById('seek-bar').value = (curr / dur) * 100;
+                document.getElementById('seek-progress').style.width = `${(curr / dur) * 100}%`;
+            });
+
+            AppState.audioElement.addEventListener('ended', () => {
+                setPlayState(false);
+            });
+
+            playAudio();
+            document.getElementById('welcome-card').classList.add('hidden');
+        }
+
+        function playDemoTrack() {
+            initAudioContext();
+            if (AppState.audioElement) {
+                AppState.audioElement.pause();
+            }
+            AppState.audioSourceType = 'demo';
+            document.getElementById('track-title').innerText = "DEMO: Procedural Progressive Trance Journey";
+            document.getElementById('time-total').innerText = "LOOP";
+            document.getElementById('time-current').innerText = "LIVE";
+            
+            demoSynthEngine.start();
+            setPlayState(true);
+            document.getElementById('welcome-card').classList.add('hidden');
+        }
+
+        function playAudio() {
+            initAudioContext();
+            if (AppState.audioSourceType === 'user' && AppState.audioElement) {
+                AppState.audioElement.play().then(() => setPlayState(true)).catch(console.error);
+            } else if (AppState.audioSourceType === 'demo') {
+                demoSynthEngine.start();
+                setPlayState(true);
+            }
+        }
+
+        function pauseAudio() {
+            if (AppState.audioSourceType === 'user' && AppState.audioElement) {
+                AppState.audioElement.pause();
+            } else if (AppState.audioSourceType === 'demo') {
+                demoSynthEngine.stop();
+            }
+            setPlayState(false);
+        }
+
+        function setPlayState(playing) {
+            AppState.isPlaying = playing;
+            const iconPlay = document.getElementById('icon-play');
+            const iconPause = document.getElementById('icon-pause');
+            if (playing) {
+                iconPlay.classList.add('hidden');
+                iconPause.classList.remove('hidden');
+            } else {
+                iconPlay.classList.remove('hidden');
+                iconPause.classList.add('hidden');
+            }
+        }
+
+        function formatTime(seconds) {
+            if (isNaN(seconds)) return '00:00';
+            const m = Math.floor(seconds / 60);
+            const s = Math.floor(seconds % 60);
+            return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+        }
+
+
+        // --- BIND UI EVENT LISTENERS ---
+        document.getElementById('btn-play').addEventListener('click', () => {
+            if (!AppState.audioSourceType) {
+                playDemoTrack();
+            } else if (AppState.isPlaying) {
+                pauseAudio();
+            } else {
+                playAudio();
+            }
+        });
+
+        document.getElementById('btn-demo').addEventListener('click', playDemoTrack);
+
+        const handleFileInput = (e) => {
+            const file = e.target.files[0];
+            if (file) loadUserAudioFile(file);
+        };
+        document.getElementById('file-input').addEventListener('change', handleFileInput);
+        document.getElementById('file-input-dock').addEventListener('change', handleFileInput);
+
+        // Timeline Seek Slider
+        document.getElementById('seek-bar').addEventListener('input', (e) => {
+            if (AppState.audioSourceType === 'user' && AppState.audioElement) {
+                const targetTime = (e.target.value / 100) * AppState.audioElement.duration;
+                AppState.audioElement.currentTime = targetTime;
+            }
+        });
+
+        // Volume Slider
+        document.getElementById('slider-volume').addEventListener('input', (e) => {
+            const vol = parseFloat(e.target.value);
+            if (AppState.gainNode) AppState.gainNode.gain.value = vol;
+        });
+
+        // Audio Sensitivity Slider
+        document.getElementById('slider-sensitivity').addEventListener('input', (e) => {
+            AppState.sensitivity = parseFloat(e.target.value);
+        });
+
+        // Visual Color Theme Selector
+        document.getElementById('select-theme').addEventListener('change', (e) => {
+            AppState.theme = e.target.value;
+        });
+
+        // Drag & Drop Audio Files Anywhere
+        const dropOverlay = document.getElementById('drop-overlay');
+        window.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropOverlay.classList.add('drag-over');
+        });
+        window.addEventListener('dragleave', (e) => {
+            if (e.clientX <= 0 || e.clientY <= 0) {
+                dropOverlay.classList.remove('drag-over');
+            }
+        });
+        window.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropOverlay.classList.remove('drag-over');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                loadUserAudioFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        // Toggle HUD Visibility (Button & Key 'H')
+        const hudLayer = document.getElementById('hud-layer');
+        const btnShowHud = document.getElementById('btn-show-hud');
+        let hudVisible = true;
+
+        function toggleHud() {
+            hudVisible = !hudVisible;
+            if (hudVisible) {
+                hudLayer.style.opacity = '1';
+                hudLayer.style.pointerEvents = 'auto';
+                btnShowHud.classList.add('hidden');
+            } else {
+                hudLayer.style.opacity = '0';
+                hudLayer.style.pointerEvents = 'none';
+                btnShowHud.classList.remove('hidden');
+            }
+        }
+
+        document.getElementById('btn-toggle-hud').addEventListener('click', toggleHud);
+        btnShowHud.addEventListener('click', toggleHud);
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'h' || e.key === 'H') {
+                toggleHud();
+            } else if (e.code === 'Space') {
+                e.preventDefault();
+                document.getElementById('btn-play').click();
+            }
+        });
+
+        // Handle Window Resizing
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- START ENGINE ON WINDOW LOAD ---
+        window.onload = () => {
+            animate();
+        };
+
+    </script>
+</body>
+</html>
