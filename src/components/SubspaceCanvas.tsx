@@ -1145,7 +1145,7 @@ export function SubspaceCanvas({
 
             clipOverrides[effectKey] = {
               intensity:
-                (effectKey === 'particleSwarm'
+                (effectKey === 'particleSwarm' || effectKey === 'cityFlythrough'
                   ? activeClip.intensity ?? 1.0
                   : (activeClip.intensity ?? 1.0) * fadeFactor) * pulseIntensityMul,
               reactivity: (activeClip.reactivity ?? 1.0) * sensScale * pulseReactivityMul,
@@ -1415,6 +1415,9 @@ export function SubspaceCanvas({
               cityStreetWidth: activeClip.cityStreetWidth,
               cityAudioPulse: activeClip.cityAudioPulse,
               cityTraffic: activeClip.cityTraffic,
+              cityTrafficHand: activeClip.cityTrafficHand,
+              cityTrafficDensity: activeClip.cityTrafficDensity,
+              cityTrafficColorRandom: activeClip.cityTrafficColorRandom,
               cityPrimaryColor: activeClip.cityPrimaryColor,
               cityAccentColor: activeClip.cityAccentColor,
               cityCompanionEffect: activeClip.cityCompanionEffect,
@@ -1758,6 +1761,9 @@ export function SubspaceCanvas({
           streetWidth: cityOverride?.cityStreetWidth,
           audioPulse: cityOverride?.cityAudioPulse,
           showTraffic: cityOverride?.cityTraffic,
+          trafficHand: cityOverride?.cityTrafficHand,
+          trafficDensity: cityOverride?.cityTrafficDensity,
+          trafficColorRandom: cityOverride?.cityTrafficColorRandom,
           primaryColor: cityOverride?.cityPrimaryColor,
           accentColor: cityOverride?.cityAccentColor,
           turnBeats: cityOverride?.cityTurnBeats,
@@ -1770,6 +1776,8 @@ export function SubspaceCanvas({
           reactivity: cityOverride?.reactivity,
           renderOrder: layerOrderMap.cityFlythrough,
           depthTest: true,
+          enterProgress: cityOverride?.fadeInProgress,
+          exitProgress: cityOverride?.fadeOutProgress,
           skipCameraUpdate: skipCityCamera,
         });
         if (cityResult.active && !skipCityCamera) {
@@ -1788,7 +1796,7 @@ export function SubspaceCanvas({
           tunnelSystem.alignOverlayToCamera(camera);
         }
 
-        // Dynamic FOV warp blended smoothly across Starfield entry/exit or City Flythrough
+        // Dynamic FOV warp & orbital far-clip expansion for space-to-city dive/ascent
         const starfieldFov =
           76 + (reducedMotion ? 0 : metrics.bassEnergy * 11 + metrics.highEnergy * 5);
         const baseFov =
@@ -1796,6 +1804,13 @@ export function SubspaceCanvas({
             ? cityResult.targetFov
             : THREE.MathUtils.lerp(tunnelState.baseFov, starfieldFov, starfieldWeight);
         camera.fov = THREE.MathUtils.damp(camera.fov, baseFov, 4.8, delta);
+        const targetFar =
+          cityResult.active && !skipCityCamera && cityResult.spaceAltitudeFactor > 0.001
+            ? THREE.MathUtils.lerp(1400, 3400, cityResult.spaceAltitudeFactor)
+            : 1400;
+        if (Math.abs(camera.far - targetFar) > 0.5) {
+          camera.far = targetFar;
+        }
         camera.updateProjectionMatrix();
 
         // Update PBR camera light
@@ -2505,7 +2520,7 @@ export function SubspaceCanvas({
           cityRenderOrder: cityResult.active ? cityOrder : undefined,
           intensity: activeEffects.cloudFlythrough
             ? cloudOverride?.intensity
-            : (cityOverride?.intensity ?? 1.0),
+            : (cityOverride?.intensity ?? 1.0) * cityResult.edgeFadeFactor,
           reactivity: activeEffects.cloudFlythrough
             ? cloudOverride?.reactivity
             : (cityOverride?.reactivity ?? 1.0),
@@ -2513,14 +2528,19 @@ export function SubspaceCanvas({
           depthTest: !hasDepthWriterBelow(cloudOrder),
         });
 
-        // Blend atmospheric horizon fog smoothly when Cloud Sky is linked to the 3D City
+        // Blend atmospheric horizon fog smoothly when Cloud Sky is linked, thinning out in high orbit
         if (scene.fog instanceof THREE.FogExp2) {
+          const altFogScale =
+            cityResult.active && !skipCityCamera && cityResult.spaceAltitudeFactor > 0.001
+              ? THREE.MathUtils.lerp(1.0, 0.08, Math.pow(cityResult.spaceAltitudeFactor, 0.65))
+              : 1.0;
           if (cloudResult.citySkyActive && cityResult.active) {
             scene.fog.color.copy(cloudResult.horizonColor);
-            scene.fog.density = THREE.MathUtils.lerp(0.0036, 0.0058, cloudResult.storminess);
+            scene.fog.density =
+              THREE.MathUtils.lerp(0.0036, 0.0058, cloudResult.storminess) * altFogScale;
           } else {
             scene.fog.color.setHex(0x030308);
-            scene.fog.density = 0.0085;
+            scene.fog.density = 0.0085 * altFogScale;
           }
         }
 
@@ -3341,7 +3361,9 @@ export function SubspaceCanvas({
             objects: [cityFlythroughSystem.group],
             order: layerOrderMap.cityFlythrough,
             postFx: clipOverrides.cityFlythrough?.postFx,
-            fadeFactor: clipOverrides.cityFlythrough?.fadeFactor ?? 1,
+            fadeFactor: cityResult.active
+              ? cityResult.edgeFadeFactor
+              : (clipOverrides.cityFlythrough?.fadeFactor ?? 1),
             additive: false,
           },
           {

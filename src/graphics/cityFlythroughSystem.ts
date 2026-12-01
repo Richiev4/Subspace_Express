@@ -4,6 +4,7 @@ import type {
   CityFlightMode,
   CityFlythroughStyle,
   CityPulseBeats,
+  CityTrafficHand,
   CityTurnBeats,
   CityTurnDirection,
   PaletteConfig,
@@ -51,6 +52,9 @@ export interface CityFlythroughUpdateParams {
   streetWidth?: number;
   audioPulse?: number;
   showTraffic?: boolean;
+  trafficHand?: CityTrafficHand;
+  trafficDensity?: number;
+  trafficColorRandom?: number;
   primaryColor?: string;
   accentColor?: string;
   turnBeats?: CityTurnBeats;
@@ -63,6 +67,10 @@ export interface CityFlythroughUpdateParams {
   reactivity?: number;
   renderOrder?: number;
   depthTest?: boolean;
+  /** Optional clip fade-in progress (0 = high orbit in space, 1 = inside city) */
+  enterProgress?: number;
+  /** Optional clip fade-out progress (0 = inside city, 1 = high orbit in space) */
+  exitProgress?: number;
   /** Optional flag for rendering city without overwriting an external camera */
   skipCameraUpdate?: boolean;
 }
@@ -72,6 +80,10 @@ export interface CityFlythroughUpdateResult {
   speedMultiplier: number;
   targetFov: number;
   groundY: number;
+  /** 0 = normal street/skyline flight, 1 = high orbital altitude in space */
+  spaceAltitudeFactor: number;
+  /** Soft alpha edge envelope near deep-space entry/exit boundary */
+  edgeFadeFactor: number;
 }
 
 export interface CityFlythroughSystem {
@@ -90,7 +102,8 @@ const MAX_BUILDINGS = 680;
 const MAX_CROWNS = MAX_BUILDINGS;
 const MAX_SPIRES = MAX_BUILDINGS;
 const MAX_BRIDGES = 14;
-const MAX_TRAFFIC = 44;
+const BASE_TRAFFIC_COUNT = 44;
+const MAX_TRAFFIC = 132;
 const ROAD_RIBBON_SEGMENTS = 128;
 const ROAD_LOOKBACK = 68;
 const ROAD_LOOKAHEAD = 660;
@@ -174,6 +187,7 @@ const _primaryCol = new THREE.Color();
 const _accentCol = new THREE.Color();
 const _baseDarkCol = new THREE.Color();
 const _instanceCol = new THREE.Color();
+const _trafficRandCol = new THREE.Color();
 const _spireCol = new THREE.Color();
 const _routePos = new THREE.Vector3();
 const _routeFwd = new THREE.Vector3();
@@ -181,6 +195,10 @@ const _routeRight = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
 const _lookFwd = new THREE.Vector3();
 const _guideSamplePos = new THREE.Vector3();
+const _streetFwd = new THREE.Vector3();
+const _streetRight = new THREE.Vector3();
+const _orbitLookPos = new THREE.Vector3();
+const _orbitalTint = new THREE.Color();
 
 /** Deterministic 2D hash in [0, 1) from integer grid coordinates. */
 function hash2D(ix: number, iz: number, seed = 0): number {
@@ -502,6 +520,141 @@ function createGroundGridTexture(maxAnisotropy: number): {
   };
 }
 
+/** Creates a circular radial alpha mask so the city ground plane blends softly into space without hard square corners. */
+function createGroundAlphaMask(): {
+  map: THREE.CanvasTexture;
+  dispose: () => void;
+} {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const half = size * 0.5;
+    const grad = ctx.createRadialGradient(half, half, half * 0.38, half, half, half * 0.96);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.62, '#d8d8d8');
+    grad.addColorStop(0.84, '#444444');
+    grad.addColorStop(1, '#000000');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.needsUpdate = true;
+
+  return {
+    map,
+    dispose: () => map.dispose(),
+  };
+}
+
+/** Creates an orbital-view metropolis light sprawl + curved atmospheric limb halo texture visible from space. */
+function createOrbitalMetropolisTexture(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  dispose: () => void;
+} {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const half = size * 0.5;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, size, size);
+
+    // Core metropolitan glow pool + atmospheric limb aura
+    const baseGrad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    baseGrad.addColorStop(0.0, 'rgba(180, 240, 255, 0.55)');
+    baseGrad.addColorStop(0.24, 'rgba(95, 195, 255, 0.34)');
+    baseGrad.addColorStop(0.52, 'rgba(42, 110, 225, 0.16)');
+    baseGrad.addColorStop(0.76, 'rgba(105, 185, 255, 0.22)');
+    baseGrad.addColorStop(0.84, 'rgba(165, 232, 255, 0.34)');
+    baseGrad.addColorStop(0.92, 'rgba(55, 120, 225, 0.10)');
+    baseGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = baseGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Sprawling orbital city arterial roads and glowing urban district clusters
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.8, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Fine urban road grid radiating across the metropolis
+    ctx.strokeStyle = 'rgba(185, 238, 255, 0.16)';
+    ctx.lineWidth = 1;
+    const gridStep = 14;
+    for (let i = 0; i <= size; i += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.stroke();
+    }
+
+    // Brighter arterial highway spokes
+    ctx.strokeStyle = 'rgba(225, 248, 255, 0.32)';
+    ctx.lineWidth = 1.6;
+    for (let a = 0; a < 12; a++) {
+      const ang = (a / 12) * Math.PI * 2 + 0.18;
+      const reach = half * (0.45 + hash2D(a, 5, 41.2) * 0.32);
+      ctx.beginPath();
+      ctx.moveTo(half, half);
+      ctx.lineTo(half + Math.cos(ang) * reach, half + Math.sin(ang) * reach);
+      ctx.stroke();
+    }
+
+    // Scattered illuminated urban city-light nodes
+    for (let i = 0; i < 420; i++) {
+      const rNorm = Math.pow(hash2D(i, 1, 61.7), 0.72) * 0.76;
+      const theta = hash2D(i, 2, 73.1) * Math.PI * 2;
+      const px = half + Math.cos(theta) * rNorm * half;
+      const py = half + Math.sin(theta) * rNorm * half;
+      const rad = 1.1 + hash2D(i, 3, 89.4) * 2.4;
+      const alpha = (1 - rNorm / 0.82) * (0.45 + hash2D(i, 4, 97.3) * 0.55);
+      const isAccent = hash2D(i, 5, 103.9) > 0.65;
+      ctx.fillStyle = isAccent
+        ? `rgba(255, 200, 240, ${alpha.toFixed(3)})`
+        : `rgba(210, 246, 255, ${alpha.toFixed(3)})`;
+      ctx.fillRect(px - rad * 0.5, py - rad * 0.5, rad, rad);
+    }
+    ctx.restore();
+
+    // Radial edge fade so outer boundary dissolves cleanly into deep space
+    ctx.globalCompositeOperation = 'destination-in';
+    const maskGrad = ctx.createRadialGradient(half, half, half * 0.15, half, half, half);
+    maskGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    maskGrad.addColorStop(0.74, 'rgba(255, 255, 255, 0.95)');
+    maskGrad.addColorStop(0.92, 'rgba(255, 255, 255, 0.35)');
+    maskGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = maskGrad;
+    ctx.fillRect(0, 0, size, size);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.anisotropy = maxAnisotropy;
+  map.needsUpdate = true;
+
+  return {
+    map,
+    dispose: () => map.dispose(),
+  };
+}
+
 export function createCityFlythroughSystem(
   scene: THREE.Scene,
   maxAnisotropy = 4,
@@ -513,13 +666,33 @@ export function createCityFlythroughSystem(
   const winTextures = createBuildingWindowTextures(maxAnisotropy);
   const roadTexture = createBoulevardRoadTexture(maxAnisotropy);
   const groundTexture = createGroundGridTexture(maxAnisotropy);
+  const groundAlphaMask = createGroundAlphaMask();
+  const orbitalTexture = createOrbitalMetropolisTexture(maxAnisotropy);
 
-  // 1. Infinite-scroll ground plane positioned beneath the city grid
+  // 0. Orbital Metropolis Light Sprawl & Atmospheric Limb Halo (visible when diving from/to space)
+  const orbitalGeo = new THREE.CircleGeometry(1550, 64);
+  orbitalGeo.rotateX(-Math.PI / 2);
+  const orbitalMat = new THREE.MeshBasicMaterial({
+    color: 0x00f0ff,
+    map: orbitalTexture.map,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const orbitalGlowMesh = new THREE.Mesh(orbitalGeo, orbitalMat);
+  orbitalGlowMesh.frustumCulled = false;
+  orbitalGlowMesh.position.y = -0.35;
+  group.add(orbitalGlowMesh);
+
+  // 1. Infinite-scroll ground plane positioned beneath the city grid (circular alpha vignette)
   const groundGeo = new THREE.PlaneGeometry(1600, 1600, 1, 1);
   groundGeo.rotateX(-Math.PI / 2);
   const groundMat = new THREE.MeshBasicMaterial({
     color: 0x0f2744,
     map: groundTexture.map,
+    alphaMap: groundAlphaMask.map,
     transparent: true,
     opacity: 0.9,
     depthWrite: true,
@@ -1066,6 +1239,9 @@ export function createCityFlythroughSystem(
         streetWidth = 1.0,
         audioPulse = 1.0,
         showTraffic = true,
+        trafficHand = 'right',
+        trafficDensity = 1.0,
+        trafficColorRandom = 0,
         primaryColor,
         accentColor,
         turnBeats = 16,
@@ -1078,10 +1254,27 @@ export function createCityFlythroughSystem(
         reactivity = 1.0,
         renderOrder = 38,
         depthTest = true,
+        enterProgress = 1,
+        exitProgress = 0,
         skipCameraUpdate = false,
       } = params;
 
-      const isActive = enabled && intensity > 0.01;
+      const enterClamped = THREE.MathUtils.clamp(enterProgress, 0, 1);
+      const exitClamped = THREE.MathUtils.clamp(exitProgress, 0, 1);
+      const enterSpace = 1 - enterClamped;
+      const exitSpace = exitClamped;
+      const spaceRaw = Math.max(enterSpace, exitSpace);
+      const isExitingToSpace = exitSpace > 0.001 && exitSpace > enterSpace;
+      const sSmooth = spaceRaw * spaceRaw * (3 - 2 * spaceRaw);
+      const altCurve = Math.pow(sSmooth, 2.15);
+
+      const edgeIn = enterSpace > 0.0001 ? THREE.MathUtils.smoothstep(enterClamped, 0.0, 0.16) : 1;
+      const edgeOut =
+        exitSpace > 0.0001 ? 1 - THREE.MathUtils.smoothstep(exitClamped, 0.84, 1.0) : 1;
+      const edgeFadeFactor = edgeIn * edgeOut;
+      const effectiveIntensity = intensity * edgeFadeFactor;
+
+      const isActive = enabled && effectiveIntensity > 0.005;
       group.visible = isActive;
       cityGuide.active = isActive;
 
@@ -1092,6 +1285,8 @@ export function createCityFlythroughSystem(
           speedMultiplier: 1.0,
           targetFov: 65,
           groundY: 0,
+          spaceAltitudeFactor: 0,
+          edgeFadeFactor: 0,
         };
       }
 
@@ -1292,12 +1487,47 @@ export function createCityFlythroughSystem(
 
       smoothedRoll = THREE.MathUtils.damp(smoothedRoll, targetRoll, 4.2, delta);
 
+      const orbitalFovBoost =
+        reducedMotion || spaceRaw <= 0.001 ? 0 : Math.sin(sSmooth * Math.PI) * 14;
       const targetFov =
-        (flightMode === 'skyline' ? 74 : 70) + (reducedMotion ? 0 : bassBoost * 7 + highBoost * 3);
+        (flightMode === 'skyline' ? 74 : 70) +
+        (reducedMotion ? 0 : bassBoost * 7 + highBoost * 3) +
+        orbitalFovBoost;
 
       if (!skipCameraUpdate) {
-        _camTargetPos.set(smoothedCamX, smoothedCamY, smoothedCamZ);
+        // Compute unit horizontal street basis for orbital dive-in / climb-out trajectory
+        _streetFwd.set(lookX - smoothedCamX, 0, lookZ - smoothedCamZ);
+        if (_streetFwd.lengthSq() < 1e-4) {
+          _streetFwd.set(0, 0, -1);
+        } else {
+          _streetFwd.normalize();
+        }
+        _streetRight.crossVectors(_streetFwd, _upVec).normalize();
+
+        const maxOrbitAlt = reducedMotion ? 540 : 1120;
+        const maxOrbitBack = (isExitingToSpace ? 380 : 340) * (reducedMotion ? 0.65 : 1.0);
+        const orbitAltOffset = altCurve * maxOrbitAlt;
+        const orbitBackOffset = altCurve * maxOrbitBack;
+        const orbitSweepLat =
+          Math.sin(sSmooth * Math.PI) * (reducedMotion ? 14 : 56) * (isExitingToSpace ? -1 : 1);
+
+        _camTargetPos.set(
+          smoothedCamX - _streetFwd.x * orbitBackOffset + _streetRight.x * orbitSweepLat,
+          smoothedCamY + orbitAltOffset,
+          smoothedCamZ - _streetFwd.z * orbitBackOffset + _streetRight.z * orbitSweepLat,
+        );
+
         _camLookPos.set(lookX, Math.max(2.5, smoothedCamY + targetPitchOffset * 58), lookZ);
+        if (sSmooth > 0.001) {
+          const lookOrbitBlend = THREE.MathUtils.smoothstep(sSmooth, 0.04, 0.72);
+          _orbitLookPos.set(
+            smoothedCamX + _streetFwd.x * 72,
+            18,
+            smoothedCamZ + _streetFwd.z * 72,
+          );
+          _camLookPos.lerp(_orbitLookPos, lookOrbitBlend);
+        }
+
         camera.position.copy(_camTargetPos);
 
         _camFwd.subVectors(_camLookPos, _camTargetPos).normalize();
@@ -1306,16 +1536,23 @@ export function createCityFlythroughSystem(
 
         _basisMat.makeBasis(_camRight, _camUp, _camFwd.clone().negate());
         camera.quaternion.setFromRotationMatrix(_basisMat);
-        if (Math.abs(smoothedRoll) > 1e-4) {
-          _rollQuat.setFromAxisAngle(_camFwd, smoothedRoll);
+
+        const orbitalRoll =
+          Math.sin(sSmooth * Math.PI) *
+          (reducedMotion ? 0.04 : 0.16) *
+          (isExitingToSpace ? -1 : 1);
+        const finalRoll = smoothedRoll * (1 - sSmooth * 0.7) + orbitalRoll;
+        if (Math.abs(finalRoll) > 1e-4) {
+          _rollQuat.setFromAxisAngle(_camFwd, finalRoll);
           camera.quaternion.premultiply(_rollQuat).normalize();
         }
       }
 
-      // Snap infinite ground grid under camera so tiles stay rock-steady in world space
+      // Snap infinite ground grid & orbital metropolis disc under street focus
       const snappedGroundX = Math.floor(smoothedCamX / CELL_X) * CELL_X;
       const snappedGroundZ = Math.floor(smoothedCamZ / CELL_Z) * CELL_Z;
       groundMesh.position.set(snappedGroundX, -0.1, snappedGroundZ);
+      orbitalGlowMesh.position.set(smoothedCamX, -0.35, smoothedCamZ);
 
       // Update dynamic Neon Boulevard Ribbon geometry along active street path
       const roadHalfW = activeAvenueHalfWidth * 0.92;
@@ -1373,12 +1610,12 @@ export function createCityFlythroughSystem(
         towerWireMat.color.copy(_primaryCol);
         towerWireMat.opacity = Math.min(
           1,
-          (0.72 + highBoost * 0.25 + beatGlowBoost * 0.22) * intensity,
+          (0.72 + highBoost * 0.25 + beatGlowBoost * 0.22) * effectiveIntensity,
         );
         crownWireMat.color.copy(_accentCol);
         crownWireMat.opacity = Math.min(
           1,
-          (0.78 + bassBoost * 0.22 + beatGlowBoost * 0.22) * intensity,
+          (0.78 + bassBoost * 0.22 + beatGlowBoost * 0.22) * effectiveIntensity,
         );
       } else {
         if (towerMesh.material !== towerSolidMat) {
@@ -1394,18 +1631,32 @@ export function createCityFlythroughSystem(
           );
           mat.emissiveIntensity =
             (isChrome ? 0.55 : isSynth ? 1.35 : 1.15) *
-            (0.85 + bassBoost * 0.65 + beatGlowBoost) *
-            intensity;
-          mat.opacity = Math.min(1, 0.98 * intensity);
+            (0.85 + bassBoost * 0.65 + beatGlowBoost + sSmooth * 0.55) *
+            effectiveIntensity;
+          mat.opacity = Math.min(1, 0.98 * effectiveIntensity);
         };
         applySolidStyle(towerSolidMat);
         applySolidStyle(crownMat);
       }
 
       roadMat.color.copy(_primaryCol).lerp(_accentCol, isSynth ? 0.55 : 0.2);
-      roadMat.opacity = Math.min(1, (0.88 + bassBoost * 0.12) * intensity);
+      roadMat.opacity = Math.min(1, (0.88 + bassBoost * 0.12) * effectiveIntensity);
       groundMat.color.copy(_primaryCol).multiplyScalar(isSynth ? 0.45 : 0.32);
-      groundMat.opacity = Math.min(1, 0.9 * intensity);
+      groundMat.opacity = Math.min(1, 0.9 * effectiveIntensity);
+      spireMat.opacity = Math.min(1, 0.95 * effectiveIntensity);
+      bridgeMat.opacity = Math.min(1, 0.85 * effectiveIntensity);
+
+      // Orbital metropolis glow disc brightens smoothly as camera ascends into space
+      const orbitalVisibility = THREE.MathUtils.smoothstep(sSmooth, 0.04, 0.58);
+      orbitalGlowMesh.visible = orbitalVisibility > 0.005;
+      if (orbitalGlowMesh.visible) {
+        _orbitalTint.copy(_primaryCol).lerp(_accentCol, isSynth ? 0.5 : 0.28);
+        orbitalMat.color.copy(_orbitalTint);
+        orbitalMat.opacity = Math.min(
+          1,
+          orbitalVisibility * (0.82 + bassBoost * 0.18) * effectiveIntensity,
+        );
+      }
 
       // Stream architectural city blocks around active corridor
       const densityClamped = Math.max(0.35, Math.min(1.5, density));
@@ -1743,14 +1994,23 @@ export function createCityFlythroughSystem(
 
       // 8. Hover-Traffic Light Drones curving smoothly along the active street lanes
       if (showTraffic) {
+        const safeTrafficDensity = Math.max(0.1, Math.min(3.0, trafficDensity));
+        const activeTrafficCount = Math.max(
+          2,
+          Math.min(MAX_TRAFFIC, Math.round((BASE_TRAFFIC_COUNT * safeTrafficDensity) / 2) * 2),
+        );
+        const handSign = trafficHand === 'left' ? -1 : 1;
+        const safeColorRandom = Math.max(0, Math.min(1, trafficColorRandom));
+
         trafficMesh.visible = true;
         const trafficSpan = 560;
-        for (let i = 0; i < MAX_TRAFFIC; i++) {
+        for (let i = 0; i < activeTrafficCount; i++) {
           const laneSign = i % 2 === 0 ? -1 : 1;
+          const travelSign = laneSign * handSign;
           const laneFrac = 0.25 + hash2D(i, 4, 21.1) * 0.55;
           const droneSpeed = (48 + hash2D(i, 9, 22.3) * 52) * Math.max(0.4, speed);
           const rawOffset =
-            ((hash2D(i, 1, 23.5) * trafficSpan + elapsed * droneSpeed * laneSign) % trafficSpan +
+            ((hash2D(i, 1, 23.5) * trafficSpan + elapsed * droneSpeed * travelSign) % trafficSpan +
               trafficSpan) %
             trafficSpan;
           const aheadDist = rawOffset - 40;
@@ -1768,20 +2028,27 @@ export function createCityFlythroughSystem(
           _dummyMatrix.compose(_dummyPos, _dummyQuat, _dummyScale);
           trafficMesh.setMatrixAt(i, _dummyMatrix);
 
-          _instanceCol
-            .copy(laneSign > 0 ? _accentCol : _primaryCol)
-            .multiplyScalar(1.2 + highBoost * 0.5);
+          _instanceCol.copy(travelSign > 0 ? _accentCol : _primaryCol);
+          if (safeColorRandom > 0.001) {
+            const randHue = hash2D(i, 7, 29.3);
+            const randSat = 0.78 + hash2D(i, 11, 31.7) * 0.22;
+            const randLight = 0.52 + hash2D(i, 13, 37.1) * 0.18;
+            _trafficRandCol.setHSL(randHue, randSat, randLight);
+            _instanceCol.lerp(_trafficRandCol, safeColorRandom);
+          }
+          _instanceCol.multiplyScalar(1.2 + highBoost * 0.5);
           trafficMesh.setColorAt(i, _instanceCol);
         }
-        trafficMesh.count = MAX_TRAFFIC;
+        trafficMesh.count = activeTrafficCount;
         trafficMesh.instanceMatrix.needsUpdate = true;
         if (trafficMesh.instanceColor) trafficMesh.instanceColor.needsUpdate = true;
-        trafficMat.opacity = Math.min(1, 0.92 * intensity);
+        trafficMat.opacity = Math.min(1, 0.92 * effectiveIntensity);
       } else {
         trafficMesh.visible = false;
       }
 
       // Apply layer ordering & depth test controls
+      orbitalGlowMesh.renderOrder = renderOrder - 0.05;
       groundMesh.renderOrder = renderOrder;
       roadMesh.renderOrder = renderOrder + 0.05;
       towerMesh.renderOrder = renderOrder + 0.1;
@@ -1790,6 +2057,7 @@ export function createCityFlythroughSystem(
       bridgeMesh.renderOrder = renderOrder + 0.25;
       trafficMesh.renderOrder = renderOrder + 0.3;
 
+      orbitalMat.depthTest = depthTest;
       groundMat.depthTest = depthTest;
       roadMat.depthTest = depthTest;
       towerSolidMat.depthTest = depthTest;
@@ -1802,14 +2070,18 @@ export function createCityFlythroughSystem(
 
       return {
         active: true,
-        speedMultiplier: 1.0 + Math.min(1.5, bassBoost * 0.75),
+        speedMultiplier: 1.0 + Math.min(1.5, bassBoost * 0.75) + Math.sin(sSmooth * Math.PI) * 0.9,
         targetFov,
         groundY: 0,
+        spaceAltitudeFactor: altCurve,
+        edgeFadeFactor,
       };
     },
 
     dispose() {
       scene.remove(group);
+      orbitalGeo.dispose();
+      orbitalMat.dispose();
       groundGeo.dispose();
       groundMat.dispose();
       roadGeo.dispose();
@@ -1833,6 +2105,8 @@ export function createCityFlythroughSystem(
       winTextures.dispose();
       roadTexture.dispose();
       groundTexture.dispose();
+      groundAlphaMask.dispose();
+      orbitalTexture.dispose();
     },
   };
 }

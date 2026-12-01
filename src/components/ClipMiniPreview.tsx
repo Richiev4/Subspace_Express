@@ -2349,6 +2349,16 @@ export function ClipMiniPreview({
       imageWarpPreviewSystem.group.visible = isImageWarp;
       neonArtPreviewSystem.group.visible = isNeonArt;
 
+      if (!isCity) {
+        if (camera.far !== 700) {
+          camera.far = 700;
+          camera.updateProjectionMatrix();
+        }
+        if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.density = 0.0055;
+        }
+      }
+
       if (isRetroEffect) {
         camera.position.set(0, 0, 0);
         camera.lookAt(0, 0, -10);
@@ -2645,8 +2655,6 @@ export function ClipMiniPreview({
           previewDistance: 9.5 * (c.spikeBallDistance ?? 1.0),
         });
       } else if (isCity) {
-        camera.fov = 68;
-        camera.updateProjectionMatrix();
         const cityPreviewResult = cityPreviewSystem.update({
           enabled: true,
           camera,
@@ -2663,6 +2671,9 @@ export function ClipMiniPreview({
           streetWidth: c.cityStreetWidth,
           audioPulse: c.cityAudioPulse,
           showTraffic: c.cityTraffic,
+          trafficHand: c.cityTrafficHand,
+          trafficDensity: c.cityTrafficDensity,
+          trafficColorRandom: c.cityTrafficColorRandom,
           primaryColor: c.cityPrimaryColor,
           accentColor: c.cityAccentColor,
           turnBeats: c.cityTurnBeats,
@@ -2672,10 +2683,24 @@ export function ClipMiniPreview({
           beatPosition:
             hasLiveAudio && engine ? engine.getBeatPosition() : elapsed * (128 / 60),
           bpm: engine ? engine.getDetectedBpm() : 128,
-          intensity,
+          intensity: baseIntensity,
           reactivity,
+          enterProgress: fadeInProgress,
+          exitProgress: fadeOutProgress,
           renderOrder: 10,
         });
+        camera.fov = cityPreviewResult.targetFov;
+        camera.far = THREE.MathUtils.lerp(700, 3200, cityPreviewResult.spaceAltitudeFactor);
+        camera.updateProjectionMatrix();
+        if (scene.fog instanceof THREE.FogExp2) {
+          const altFogScale = THREE.MathUtils.lerp(
+            1.0,
+            0.08,
+            Math.pow(cityPreviewResult.spaceAltitudeFactor, 0.65),
+          );
+          scene.fog.density = 0.0055 * altFogScale;
+        }
+        const cityEdgeIntensity = baseIntensity * cityPreviewResult.edgeFadeFactor;
         if (c.cityCloudSky) {
           cloudPreviewSystem.update({
             enabled: true,
@@ -2689,7 +2714,7 @@ export function ClipMiniPreview({
             cityGroundY: cityPreviewResult.groundY,
             sunElevation: 22,
             cityRenderOrder: 10,
-            intensity,
+            intensity: cityEdgeIntensity,
             reactivity,
           });
         }

@@ -109,6 +109,7 @@ import {
   CITY_TURN_BEATS_OPTIONS,
   CITY_TURN_DIRECTION_OPTIONS,
   CITY_PULSE_BEATS_OPTIONS,
+  CITY_TRAFFIC_HAND_OPTIONS,
   CITY_COMPANION_OPTIONS,
   MILKDROP_BLEND_MODE_OPTIONS,
   DEFAULT_IMAGE_WARP_SHOWCASE_MODES,
@@ -5485,6 +5486,42 @@ export function TimelineClipEditor({
                   Hover Traffic {(editingClip.cityTraffic ?? true) ? 'On' : 'Off'}
                 </button>
 
+                {(editingClip.cityTraffic ?? true) && (
+                  <div
+                    className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                    title="Choose Left-hand or Right-hand hover-traffic lanes"
+                  >
+                    <span className="px-1.5 text-[11px] text-slate-400">Traffic Hand</span>
+                    {CITY_TRAFFIC_HAND_OPTIONS.map((opt) => {
+                      const active = (editingClip.cityTrafficHand ?? 'right') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            onUpdateClip(editingClip.id, {
+                              cityTrafficHand: opt.id === 'right' ? undefined : opt.id,
+                            })
+                          }
+                          title={
+                            opt.id === 'left'
+                              ? 'Left-hand traffic (forward flow on left lane)'
+                              : 'Right-hand traffic (forward flow on right lane)'
+                          }
+                          className={`px-2 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                            active
+                              ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/40'
+                              : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   aria-pressed={Boolean(editingClip.cityCloudSky)}
@@ -5797,6 +5834,42 @@ export function TimelineClipEditor({
                   valueWidthClass="w-9"
                   accentClass="text-indigo-300"
                 />
+
+                {(editingClip.cityTraffic ?? true) && (
+                  <>
+                    <AnimatableSlider
+                      label="Traffic"
+                      ariaLabel="Hover traffic density"
+                      paramKey="cityTrafficDensity"
+                      clip={editingClip}
+                      onUpdateClip={onUpdateClip}
+                      min={0.1}
+                      max={3.0}
+                      step={0.1}
+                      value={editingClip.cityTrafficDensity ?? 1.0}
+                      formatValue={(v) => `${Math.round(v * 100)}%`}
+                      sliderWidthClass="w-16"
+                      valueWidthClass="w-9"
+                      accentClass="text-indigo-300"
+                    />
+
+                    <AnimatableSlider
+                      label="Traffic Colour"
+                      ariaLabel="Hover traffic colour randomness"
+                      paramKey="cityTrafficColorRandom"
+                      clip={editingClip}
+                      onUpdateClip={onUpdateClip}
+                      min={0}
+                      max={1.0}
+                      step={0.05}
+                      value={editingClip.cityTrafficColorRandom ?? 0}
+                      formatValue={(v) => `${Math.round(v * 100)}%`}
+                      sliderWidthClass="w-16"
+                      valueWidthClass="w-9"
+                      accentClass="text-indigo-300"
+                    />
+                  </>
+                )}
 
                 <div className="flex items-center gap-1.5 text-xs text-slate-200 bg-slate-900/80 px-2.5 py-1 rounded-xl border border-slate-700/60">
                   <span className="text-slate-400">Primary</span>

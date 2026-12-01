@@ -1004,6 +1004,7 @@ export type CloudFlightMode = 'gaps' | 'straight';
 export type CityTurnBeats = 0 | 8 | 16 | 32 | 64 | 128 | 'random';
 export type CityTurnDirection = 'alternate' | 'random' | 'left' | 'right';
 export type CityPulseBeats = 0 | 1 | 2 | 4 | 8 | 16 | 32;
+export type CityTrafficHand = 'right' | 'left';
 export type CityCompanionEffect =
   | 'none'
   | 'vectorModels'
@@ -1051,6 +1052,11 @@ export const CITY_PULSE_BEATS_OPTIONS: { id: CityPulseBeats; label: string }[] =
 export const CITY_TURN_DIRECTION_OPTIONS: { id: CityTurnDirection; label: string }[] = [
   { id: 'alternate', label: 'Alt L/R' },
   { id: 'random', label: 'Random' },
+  { id: 'left', label: 'Left' },
+  { id: 'right', label: 'Right' },
+];
+
+export const CITY_TRAFFIC_HAND_OPTIONS: { id: CityTrafficHand; label: string }[] = [
   { id: 'left', label: 'Left' },
   { id: 'right', label: 'Right' },
 ];
@@ -1735,6 +1741,9 @@ export interface TimelineEffectClip {
   cityStreetWidth?: number;
   cityAudioPulse?: number;
   cityTraffic?: boolean;
+  cityTrafficHand?: CityTrafficHand;
+  cityTrafficDensity?: number;
+  cityTrafficColorRandom?: number;
   cityPrimaryColor?: string;
   cityAccentColor?: string;
   cityCompanionEffect?: CityCompanionEffect;
@@ -2081,6 +2090,9 @@ export interface EffectLayerRuntimeOverride {
   cityStreetWidth?: number;
   cityAudioPulse?: number;
   cityTraffic?: boolean;
+  cityTrafficHand?: CityTrafficHand;
+  cityTrafficDensity?: number;
+  cityTrafficColorRandom?: number;
   cityPrimaryColor?: string;
   cityAccentColor?: string;
   cityCompanionEffect?: CityCompanionEffect;
@@ -2434,6 +2446,9 @@ export function hasClipCustomSettings(clip: TimelineEffectClip): boolean {
     clip.cityStreetWidth !== undefined ||
     clip.cityAudioPulse !== undefined ||
     clip.cityTraffic !== undefined ||
+    clip.cityTrafficHand !== undefined ||
+    clip.cityTrafficDensity !== undefined ||
+    clip.cityTrafficColorRandom !== undefined ||
     clip.cityPrimaryColor !== undefined ||
     clip.cityAccentColor !== undefined ||
     clip.cityCompanionEffect !== undefined ||
