@@ -71,6 +71,42 @@ input[type='range'].subspace-range::-moz-range-thumb {
   transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Custom App-Themed Scrollbars */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: rgba(8, 12, 24, 0.72);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(34, 211, 238, 0.32);
+  border: 1.5px solid rgba(8, 12, 24, 0.85);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.58);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: rgba(34, 211, 238, 0.82);
+}
+
+*::-webkit-scrollbar-corner {
+  background: rgba(8, 12, 24, 0.72);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(34, 211, 238, 0.42) rgba(8, 12, 24, 0.75);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

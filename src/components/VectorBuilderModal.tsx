@@ -1006,11 +1006,11 @@ export function VectorBuilderModal({
       role="dialog"
       aria-modal="true"
       aria-label="3D Vector Model Builder"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-2 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-2 sm:p-4 overflow-y-auto"
     >
-      <div className="w-full max-w-[1260px] h-[90vh] max-h-[820px] rounded-2xl bg-slate-950 border border-cyan-500/40 shadow-2xl flex flex-col overflow-hidden text-slate-100">
+      <div className="w-full max-w-[1260px] h-[94dvh] sm:h-[90dvh] max-h-[820px] rounded-2xl bg-slate-950 border border-cyan-500/40 shadow-2xl flex flex-col overflow-hidden text-slate-100">
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800 bg-slate-900/95">
+        <header className="shrink-0 max-h-[34dvh] overflow-y-auto lg:max-h-none lg:overflow-visible flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-900/95">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-lime-400 shrink-0" />
@@ -1182,9 +1182,9 @@ export function VectorBuilderModal({
         </header>
 
         {/* Main 3-Column Studio Body */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[260px_1fr_290px]">
+        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[260px_1fr_290px]">
           {/* Left: Primitive Palette & Parts Hierarchy */}
-          <aside className="border-r border-slate-800 bg-slate-900/75 flex flex-col min-h-0 overflow-hidden">
+          <aside className="border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-900/75 flex flex-col lg:min-h-0 lg:overflow-hidden">
             <div className="p-3 border-b border-slate-800">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
                 Add 3D Primitive
@@ -1223,7 +1223,7 @@ export function VectorBuilderModal({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1.5">
+            <div className="max-h-56 lg:max-h-none lg:flex-1 overflow-y-auto p-2 flex flex-col gap-1.5">
               {/* Groups */}
               {(draft.groups ?? []).map((grp) => {
                 const groupParts = draft.parts.filter((p) => p.groupId === grp.id);
@@ -1312,11 +1312,13 @@ export function VectorBuilderModal({
           </aside>
 
           {/* Center: 3D Interactive Studio Canvas */}
-          <div className="relative bg-[#060914] min-h-[300px]">
+          <div className="relative bg-[#060914] h-[42vh] min-h-[260px] lg:h-auto lg:min-h-[300px]">
             <div ref={viewportRef} className="w-full h-full" />
 
-            {/* Gizmo Mode Toolbar */}
-            <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-950/90 border border-slate-700/80 p-1">
+            {/* Top Overlays: Gizmo + Camera Projection Toolbars */}
+            <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-start justify-between gap-1.5">
+              {/* Gizmo Mode Toolbar */}
+              <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-950/90 border border-slate-700/80 p-1">
               <button
                 type="button"
                 onClick={() => setGizmoMode('translate')}
@@ -1399,8 +1401,8 @@ export function VectorBuilderModal({
               </button>
             </div>
 
-            {/* Camera Projection & Orthographic Axis Views */}
-            <div className="absolute top-3 right-3 flex flex-wrap items-center justify-end gap-1 rounded-xl bg-slate-950/90 border border-slate-700/80 p-1">
+              {/* Camera Projection & Orthographic Axis Views */}
+              <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1 rounded-xl bg-slate-950/90 border border-slate-700/80 p-1">
               <button
                 type="button"
                 onClick={() => setProjectionModeRef.current?.('perspective')}
@@ -1445,13 +1447,15 @@ export function VectorBuilderModal({
               ))}
             </div>
 
-            <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-slate-950/85 border border-slate-800 text-[11px] text-slate-400">
+            </div>
+
+            <div className="pointer-events-none absolute bottom-3 left-3 right-3 sm:right-auto px-2.5 py-1 rounded-lg bg-slate-950/85 border border-slate-800 text-[11px] text-slate-400">
               Drag to orbit · Scroll to zoom · Click shape to select · G / R / S gizmo · 5 Persp/Ortho · Ctrl+Z undo
             </div>
           </div>
 
           {/* Right: Part / Group Inspector */}
-          <aside className="border-l border-slate-800 bg-slate-900/75 p-3 overflow-y-auto flex flex-col gap-3">
+          <aside className="border-t lg:border-t-0 lg:border-l border-slate-800 bg-slate-900/75 p-3 lg:overflow-y-auto flex flex-col gap-3">
             {selectedPart ? (
               <>
                 <div className="flex items-center justify-between gap-2">

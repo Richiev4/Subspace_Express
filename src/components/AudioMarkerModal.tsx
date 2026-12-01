@@ -735,11 +735,11 @@ export function AudioMarkerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="audio-marker-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-3 sm:p-6 select-none"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-2 sm:p-6 select-none overflow-y-auto"
     >
-      <div className="hud-surface w-full max-w-6xl max-h-[92vh] rounded-2xl border border-amber-400/35 shadow-2xl flex flex-col overflow-hidden text-slate-100">
+      <div className="hud-surface w-full max-w-6xl max-h-[94dvh] sm:max-h-[92dvh] rounded-2xl border border-amber-400/35 shadow-2xl flex flex-col overflow-hidden text-slate-100">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-700/60 bg-slate-950/60">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-700/60 bg-slate-950/60">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center text-amber-300 shrink-0">
               <Flag className="w-4 h-4" aria-hidden="true" />
@@ -785,8 +785,10 @@ export function AudioMarkerModal({
           </div>
         </div>
 
+        {/* Scrollable Body (keeps header & footer pinned on short screens) */}
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
         {/* Transport & Tool Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-slate-900/50 text-xs">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-slate-900/50 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -996,7 +998,7 @@ export function AudioMarkerModal({
         </div>
 
         {/* Interactive Waveform Stage */}
-        <div className="px-4 sm:px-5 pt-3 pb-2 bg-slate-950/50 border-b border-slate-800/80">
+        <div className="shrink-0 px-4 sm:px-5 pt-3 pb-2 bg-slate-950/50 border-b border-slate-800/80">
           {isDisabled ? (
             <div className="h-44 rounded-xl border border-dashed border-slate-700/80 bg-slate-900/40 flex flex-col items-center justify-center gap-2 text-center px-4">
               <Flag className="w-6 h-6 text-slate-500" aria-hidden="true" />
@@ -1190,7 +1192,7 @@ export function AudioMarkerModal({
         </div>
 
         {/* Marker List / Inspector */}
-        <div className="flex-1 min-h-[160px] overflow-y-auto px-4 sm:px-5 py-3 bg-slate-950/35">
+        <div className="flex-1 min-h-[160px] md:overflow-y-auto px-4 sm:px-5 py-3 bg-slate-950/35">
           {sortedMarkers.length === 0 ? (
             <div className="h-full min-h-[130px] flex flex-col items-center justify-center text-center gap-1.5 text-slate-400">
               <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-200">
@@ -1210,7 +1212,8 @@ export function AudioMarkerModal({
               </p>
             </div>
           ) : (
-            <div className="flex flex-col gap-1.5">
+            <div className="overflow-x-auto pb-1">
+            <div className="flex flex-col gap-1.5 min-w-[540px]">
               <div className="grid grid-cols-[2.2rem_5.4rem_3.8rem_1fr_8.5rem_5.2rem_2rem] items-center gap-2 px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 <span>#</span>
                 <span>Time</span>
@@ -1333,11 +1336,13 @@ export function AudioMarkerModal({
                 );
               })}
             </div>
+            </div>
           )}
+        </div>
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-slate-700/60 bg-slate-950/70 text-xs">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-slate-700/60 bg-slate-950/70 text-xs">
           <div className="text-slate-400">
             {sortedMarkers.length > 0 ? (
               <span>

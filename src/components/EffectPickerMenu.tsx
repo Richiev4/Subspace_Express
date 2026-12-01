@@ -258,7 +258,7 @@ export function EffectPickerMenu({
       role="menu"
       aria-label={title}
       style={resolvedStyle}
-      className={`w-[calc(100vw-16px)] max-w-80 sm:max-w-[360px] rounded-xl bg-slate-950/95 border border-cyan-500/35 shadow-2xl p-2.5 z-50 flex flex-col gap-2 backdrop-blur-md ${className}`}
+      className={`w-[calc(100vw-16px)] max-w-80 sm:max-w-[360px] rounded-xl bg-slate-950/95 border border-cyan-500/35 shadow-2xl p-2.5 z-50 flex flex-col gap-2 overflow-y-auto backdrop-blur-md ${className}`}
     >
       {/* Header + Search */}
       <div className="flex items-center justify-between gap-2 px-0.5 shrink-0">

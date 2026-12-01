@@ -9,7 +9,7 @@ export function WelcomeOverlay({ onDismiss }: WelcomeOverlayProps) {
     <section
       aria-label="Subspace Express Splash Screen"
       onClick={onDismiss}
-      className="relative self-center my-auto pointer-events-auto max-w-lg w-full hud-surface p-7 sm:p-9 rounded-2xl text-center cursor-pointer transition hover:border-cyan-400/45"
+      className="relative self-center my-auto pointer-events-auto max-w-lg w-full max-h-full overflow-y-auto hud-surface p-5 sm:p-9 rounded-2xl text-center cursor-pointer transition hover:border-cyan-400/45"
     >
       <button
         type="button"

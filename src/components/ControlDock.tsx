@@ -21,7 +21,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AudioEngine } from '../audio/AudioEngine';
 import {
   VIDEO_RESOLUTION_OPTIONS,
@@ -220,7 +221,15 @@ export function ControlDock({
   const layerButtonRef = useRef<HTMLButtonElement | null>(null);
   const layerMenuPopupRef = useRef<HTMLDivElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
+  const projectButtonRef = useRef<HTMLButtonElement | null>(null);
+  const projectMenuPopupRef = useRef<HTMLDivElement | null>(null);
   const projectFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [projectMenuPos, setProjectMenuPos] = useState<{
+    left: number;
+    top: number;
+    maxHeight: number;
+    ready: boolean;
+  }>({ left: 8, top: 8, maxHeight: 420, ready: false });
 
   const handleToggleMinimize = () => {
     setLayerMenuOpen(false);
@@ -312,7 +321,11 @@ export function ControlDock({
       ) {
         setLayerMenuOpen(false);
       }
-      if (projectMenuRef.current && !projectMenuRef.current.contains(target)) {
+      if (
+        projectMenuRef.current &&
+        !projectMenuRef.current.contains(target) &&
+        (!projectMenuPopupRef.current || !projectMenuPopupRef.current.contains(target))
+      ) {
         setProjectMenuOpen(false);
         setExportMenuOpen(false);
       }
@@ -331,6 +344,56 @@ export function ControlDock({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [layerMenuOpen, projectMenuOpen]);
+
+  useLayoutEffect(() => {
+    if (!projectMenuOpen) return;
+    const updatePos = () => {
+      const btn = projectButtonRef.current;
+      const popup = projectMenuPopupRef.current;
+      if (!btn || !popup) return;
+      const pad = 8;
+      const gap = 6;
+      const vv = window.visualViewport;
+      const vpLeft = vv?.offsetLeft ?? 0;
+      const vpTop = vv?.offsetTop ?? 0;
+      const vpWidth = vv?.width ?? window.innerWidth;
+      const vpHeight = vv?.height ?? window.innerHeight;
+      const rect = btn.getBoundingClientRect();
+      const maxWidth = Math.max(180, vpWidth - pad * 2);
+      const width = Math.min(popup.offsetWidth || (exportMenuOpen ? 256 : 192), maxWidth);
+      const maxVpH = Math.max(120, vpHeight - pad * 2);
+      const naturalH = popup.scrollHeight || 220;
+      const spaceAbove = rect.top - gap - (vpTop + pad);
+      const spaceBelow = vpTop + vpHeight - pad - (rect.bottom + gap);
+      let maxHeight = maxVpH;
+      let top = vpTop + pad;
+      if (spaceAbove >= Math.min(naturalH, maxVpH) || spaceAbove >= spaceBelow) {
+        maxHeight = Math.min(maxVpH, Math.max(Math.min(180, maxVpH), spaceAbove));
+        const usedH = Math.min(naturalH, maxHeight);
+        top = Math.max(vpTop + pad, rect.top - gap - usedH);
+      } else {
+        maxHeight = Math.min(maxVpH, Math.max(Math.min(180, maxVpH), spaceBelow));
+        const usedH = Math.min(naturalH, maxHeight);
+        top = Math.max(vpTop + pad, Math.min(vpTop + vpHeight - pad - usedH, rect.bottom + gap));
+      }
+      const minLeft = vpLeft + pad;
+      const maxLeft = Math.max(minLeft, vpLeft + vpWidth - pad - width);
+      const left = Math.max(minLeft, Math.min(maxLeft, rect.right - width));
+      setProjectMenuPos({ left, top, maxHeight, ready: true });
+    };
+    updatePos();
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', updatePos);
+    vv?.addEventListener('scroll', updatePos);
+    return () => {
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
+      vv?.removeEventListener('resize', updatePos);
+      vv?.removeEventListener('scroll', updatePos);
+    };
+  }, [projectMenuOpen, exportMenuOpen, isRecordingVideo, tracks.length, effectClips.length]);
 
   const activeSettings = environmentSettings[activeEnvironment];
   const activeEnvLabel = VISUAL_ENVIRONMENT_META[activeEnvironment].shortLabel;
@@ -362,7 +425,7 @@ export function ControlDock({
   };
 
   return (
-    <div className="pointer-events-auto w-full mx-auto flex flex-col items-center">
+    <div className="pointer-events-auto w-full mx-auto flex flex-col items-center min-h-0 max-h-[calc(100dvh-5rem)]">
       {!isCollapsed && !isMinimized && editingClip && (
         <TimelineClipEditor
           audioEngine={audioEngine}
@@ -396,7 +459,7 @@ export function ControlDock({
         />
       )}
 
-      <div className="mb-2 flex items-center gap-2">
+      <div className="shrink-0 mb-2 flex flex-wrap items-center justify-center gap-2">
         <button
           type="button"
           onClick={handleToggleMinimize}
@@ -438,8 +501,12 @@ export function ControlDock({
 
       {!isCollapsed && (
         <div
-          className={`w-full hud-surface rounded-2xl ${
-            isMinimized ? 'px-3.5 py-2' : 'p-4 sm:p-5'
+          className={`w-full hud-surface rounded-2xl overflow-y-auto ${
+            isMinimized
+              ? 'px-3.5 py-2 shrink-0 max-h-[36dvh]'
+              : editingClip
+                ? 'p-3 sm:p-5 shrink-0 max-h-[42dvh] sm:max-h-[46dvh]'
+                : 'p-3 sm:p-5 min-h-0 max-h-[calc(100dvh-8.5rem)]'
           }`}
         >
           {isMinimized && (
@@ -715,6 +782,7 @@ export function ControlDock({
 
                 <div ref={projectMenuRef} className="relative">
                   <button
+                    ref={projectButtonRef}
                     type="button"
                     onClick={() => {
                       setProjectMenuOpen((prev) => {
@@ -744,14 +812,24 @@ export function ControlDock({
                     tabIndex={-1}
                   />
 
-                  {projectMenuOpen && (
-                    <div
-                      role="menu"
-                      aria-label="Project menu"
-                      className={`absolute right-0 bottom-full mb-1.5 ${
-                        exportMenuOpen ? 'w-64' : 'w-48'
-                      } rounded-xl bg-slate-950/95 border border-cyan-500/35 shadow-2xl p-1.5 z-50 flex flex-col gap-0.5`}
-                    >
+                  {projectMenuOpen &&
+                    typeof document !== 'undefined' &&
+                    createPortal(
+                      <div
+                        ref={projectMenuPopupRef}
+                        role="menu"
+                        aria-label="Project menu"
+                        style={{
+                          position: 'fixed',
+                          left: `${projectMenuPos.left}px`,
+                          top: `${projectMenuPos.top}px`,
+                          maxHeight: `${projectMenuPos.maxHeight}px`,
+                          visibility: projectMenuPos.ready ? 'visible' : 'hidden',
+                        }}
+                        className={`${
+                          exportMenuOpen ? 'w-64 max-w-[calc(100vw-16px)]' : 'w-48 max-w-[calc(100vw-16px)]'
+                        } overflow-y-auto rounded-xl bg-slate-950/95 border border-cyan-500/35 shadow-2xl p-1.5 z-50 flex flex-col gap-0.5 backdrop-blur-md`}
+                      >
                       <button
                         type="button"
                         role="menuitem"
@@ -938,8 +1016,9 @@ export function ControlDock({
                           </button>
                         </>
                       )}
-                    </div>
-                  )}
+                    </div>,
+                      document.body,
+                    )}
                 </div>
 
                 {isRecordingVideo && (

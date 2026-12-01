@@ -26,7 +26,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AudioEngine } from '../audio/AudioEngine';
 import {
   getAllMilkdropPresets,
@@ -311,6 +312,14 @@ export function TimelineClipEditor({
   const [kfZoom, setKfZoom] = useState<number>(1);
   const [isDrawingBobPath, setIsDrawingBobPath] = useState(false);
   const fontPickerRef = useRef<HTMLDivElement | null>(null);
+  const fontPickerButtonRef = useRef<HTMLButtonElement | null>(null);
+  const fontPickerPopupRef = useRef<HTMLDivElement | null>(null);
+  const [fontPickerPos, setFontPickerPos] = useState<{
+    left: number;
+    top: number;
+    maxHeight: number;
+    ready: boolean;
+  }>({ left: 8, top: 8, maxHeight: 340, ready: false });
   const scrollerTextInputRef = useRef<HTMLInputElement | null>(null);
   const milkdropFileInputRef = useRef<HTMLInputElement | null>(null);
   const fractalImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -356,7 +365,12 @@ export function TimelineClipEditor({
   useEffect(() => {
     if (!fontPickerOpen) return;
     const handlePointerDown = (event: MouseEvent) => {
-      if (fontPickerRef.current && !fontPickerRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        fontPickerRef.current &&
+        !fontPickerRef.current.contains(target) &&
+        (!fontPickerPopupRef.current || !fontPickerPopupRef.current.contains(target))
+      ) {
         setFontPickerOpen(false);
       }
     };
@@ -372,6 +386,56 @@ export function TimelineClipEditor({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [fontPickerOpen]);
+
+  useLayoutEffect(() => {
+    if (!fontPickerOpen) return;
+    const updateFontPos = () => {
+      const btn = fontPickerButtonRef.current;
+      const popup = fontPickerPopupRef.current;
+      if (!btn || !popup) return;
+      const pad = 8;
+      const gap = 6;
+      const vv = window.visualViewport;
+      const vpLeft = vv?.offsetLeft ?? 0;
+      const vpTop = vv?.offsetTop ?? 0;
+      const vpWidth = vv?.width ?? window.innerWidth;
+      const vpHeight = vv?.height ?? window.innerHeight;
+      const rect = btn.getBoundingClientRect();
+      const maxWidth = Math.max(200, vpWidth - pad * 2);
+      const width = Math.min(popup.offsetWidth || 320, maxWidth);
+      const maxVpH = Math.max(140, vpHeight - pad * 2);
+      const desiredH = Math.min(360, popup.scrollHeight || 320);
+      const spaceAbove = rect.top - gap - (vpTop + pad);
+      const spaceBelow = vpTop + vpHeight - pad - (rect.bottom + gap);
+      let maxHeight = Math.min(360, maxVpH);
+      let top = vpTop + pad;
+      if (spaceAbove >= Math.min(desiredH, maxVpH) || spaceAbove >= spaceBelow) {
+        maxHeight = Math.min(maxVpH, Math.max(Math.min(200, maxVpH), spaceAbove));
+        const usedH = Math.min(desiredH, maxHeight);
+        top = Math.max(vpTop + pad, rect.top - gap - usedH);
+      } else {
+        maxHeight = Math.min(maxVpH, Math.max(Math.min(200, maxVpH), spaceBelow));
+        const usedH = Math.min(desiredH, maxHeight);
+        top = Math.max(vpTop + pad, Math.min(vpTop + vpHeight - pad - usedH, rect.bottom + gap));
+      }
+      const minLeft = vpLeft + pad;
+      const maxLeft = Math.max(minLeft, vpLeft + vpWidth - pad - width);
+      const left = Math.max(minLeft, Math.min(maxLeft, rect.left));
+      setFontPickerPos({ left, top, maxHeight, ready: true });
+    };
+    updateFontPos();
+    window.addEventListener('resize', updateFontPos);
+    window.addEventListener('scroll', updateFontPos, true);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', updateFontPos);
+    vv?.addEventListener('scroll', updateFontPos);
+    return () => {
+      window.removeEventListener('resize', updateFontPos);
+      window.removeEventListener('scroll', updateFontPos, true);
+      vv?.removeEventListener('resize', updateFontPos);
+      vv?.removeEventListener('scroll', updateFontPos);
+    };
+  }, [fontPickerOpen, fontCategory, fontSearch]);
 
   useEffect(() => {
     if (!fontPickerOpen) return;
@@ -500,9 +564,9 @@ export function TimelineClipEditor({
     return (
       <section
         aria-label={`Edit ${meta.label} clip settings`}
-        className="w-full mb-2 hud-surface rounded-2xl p-3.5 sm:p-4 text-slate-100"
+        className="w-full mb-2 hud-surface rounded-2xl p-3 sm:p-4 text-slate-100 flex flex-col flex-1 min-h-0 max-h-[46dvh] sm:max-h-[50dvh] overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-700/50">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-700/50">
           <div className="flex items-center gap-2 min-w-0">
             <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dotClass}`} />
             <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
@@ -586,7 +650,7 @@ export function TimelineClipEditor({
           </div>
         </div>
 
-        <div className="mt-3 flex flex-col md:flex-row items-start gap-3.5">
+        <div className="mt-3 flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col md:flex-row items-start gap-3.5">
           <ClipMiniPreview
             audioEngine={audioEngine}
             audioTrackTitle={audioTrackTitle}
@@ -4177,6 +4241,7 @@ export function TimelineClipEditor({
                   return (
                     <div ref={fontPickerRef} className="relative">
                       <button
+                        ref={fontPickerButtonRef}
                         type="button"
                         onClick={() => setFontPickerOpen((prev) => !prev)}
                         aria-expanded={fontPickerOpen}
@@ -4200,12 +4265,22 @@ export function TimelineClipEditor({
                         />
                       </button>
 
-                      {fontPickerOpen && (
-                        <div
-                          role="dialog"
-                          aria-label="Google Fonts chooser"
-                          className="absolute left-0 bottom-full mb-2 w-72 sm:w-80 rounded-xl bg-slate-950/95 border border-cyan-500/35 shadow-2xl p-2.5 z-50 flex flex-col gap-2"
-                        >
+                      {fontPickerOpen &&
+                        typeof document !== 'undefined' &&
+                        createPortal(
+                          <div
+                            ref={fontPickerPopupRef}
+                            role="dialog"
+                            aria-label="Google Fonts chooser"
+                            style={{
+                              position: 'fixed',
+                              left: `${fontPickerPos.left}px`,
+                              top: `${fontPickerPos.top}px`,
+                              maxHeight: `${fontPickerPos.maxHeight}px`,
+                              visibility: fontPickerPos.ready ? 'visible' : 'hidden',
+                            }}
+                            className="w-[calc(100vw-16px)] max-w-72 sm:max-w-80 rounded-xl bg-slate-950/95 border border-cyan-500/35 shadow-2xl p-2.5 z-50 flex flex-col gap-2 overflow-y-auto backdrop-blur-md"
+                          >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                               Google Fonts
@@ -4311,8 +4386,9 @@ export function TimelineClipEditor({
                               </div>
                             )}
                           </div>
-                        </div>
-                      )}
+                        </div>,
+                          document.body,
+                        )}
                     </div>
                   );
                 })()}

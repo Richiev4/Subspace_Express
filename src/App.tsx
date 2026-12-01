@@ -1897,17 +1897,17 @@ export default function App() {
 
       {/* Main HUD Overlay */}
       <div
-        className={`fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 sm:p-6 transition-opacity duration-200 ${
+        className={`fixed inset-0 z-20 pointer-events-none flex flex-col justify-between gap-2 p-3 sm:p-6 overflow-hidden transition-opacity duration-200 ${
           hudVisible ? 'opacity-100' : 'opacity-0'
         }`}
       >
         {/* Top Bar */}
-        <header className="flex items-center justify-between gap-4 pointer-events-auto">
+        <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 pointer-events-auto shrink-0">
           <h1 className="font-display font-extrabold text-lg sm:text-xl tracking-widest text-white whitespace-nowrap shrink-0">
             Subspace <span className="text-cyan-300 font-semibold">Express</span>
           </h1>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0">
             {animationPaused && !isRecordingVideo && (
               <button
                 type="button"
@@ -2010,9 +2010,11 @@ export default function App() {
 
         {/* Initial Launch Splash Screen */}
         {showWelcome ? (
-          <WelcomeOverlay onDismiss={() => setShowWelcome(false)} />
+          <div className="flex-1 min-h-0 flex items-center justify-center overflow-y-auto py-1">
+            <WelcomeOverlay onDismiss={() => setShowWelcome(false)} />
+          </div>
         ) : (
-          <div className="flex-1" aria-hidden="true" />
+          <div className="flex-1 min-h-0" aria-hidden="true" />
         )}
 
         {/* Collapsible Bottom Control Dock */}
@@ -2098,7 +2100,7 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="auto-audio-prompt-title"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
         >
           <input
             ref={autoAudioInputRef}
@@ -2113,7 +2115,7 @@ export default function App() {
               }
             }}
           />
-          <div className="hud-surface max-w-sm w-full rounded-2xl border border-cyan-500/40 p-5 text-slate-100 shadow-2xl">
+          <div className="hud-surface max-w-sm w-full max-h-[90dvh] overflow-y-auto my-auto rounded-2xl border border-cyan-500/40 p-5 text-slate-100 shadow-2xl">
             <h2 id="auto-audio-prompt-title" className="text-sm font-semibold text-white">
               Load Audio for Auto Timeline
             </h2>
@@ -2153,9 +2155,9 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="auto-config-dialog-title"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="hud-surface max-w-md w-full rounded-2xl border border-cyan-500/40 p-5 text-slate-100 shadow-2xl">
+          <div className="hud-surface max-w-md w-full max-h-[90dvh] overflow-y-auto my-auto rounded-2xl border border-cyan-500/40 p-5 text-slate-100 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 id="auto-config-dialog-title" className="text-sm font-semibold text-white">
@@ -2317,9 +2319,9 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="clear-all-dialog-title"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="hud-surface max-w-sm w-full rounded-2xl border border-rose-500/40 p-5 text-slate-100 shadow-2xl">
+          <div className="hud-surface max-w-sm w-full max-h-[90dvh] overflow-y-auto my-auto rounded-2xl border border-rose-500/40 p-5 text-slate-100 shadow-2xl">
             <h2 id="clear-all-dialog-title" className="text-sm font-semibold text-white">
               Clear All Timeline FX?
             </h2>
@@ -2352,7 +2354,7 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="load-audio-prompt-title"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
         >
           <input
             ref={promptAudioInputRef}
@@ -2367,7 +2369,7 @@ export default function App() {
               }
             }}
           />
-          <div className="hud-surface max-w-sm w-full rounded-2xl border border-cyan-500/40 p-5 text-slate-100 shadow-2xl">
+          <div className="hud-surface max-w-sm w-full max-h-[90dvh] overflow-y-auto my-auto rounded-2xl border border-cyan-500/40 p-5 text-slate-100 shadow-2xl">
             <h2 id="load-audio-prompt-title" className="text-sm font-semibold text-white">
               Load Accompanying Audio?
             </h2>

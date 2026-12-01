@@ -9,6 +9,10 @@ import {
 } from '../audio/beatSyncMetrics';
 import { ensureGoogleFontLoaded } from '../graphics/amigaScrollerSystem';
 import { createCityFlythroughSystem } from '../graphics/cityFlythroughSystem';
+import {
+  createClipPostFxComposer,
+  type ClipPostFxComposer,
+} from '../graphics/clipPostFxComposer';
 import { createCloudFlythroughSystem } from '../graphics/cloudFlythroughSystem';
 import { createPlane3dSystem } from '../graphics/plane3dSystem';
 import { createRetroEffectsSystem } from '../graphics/retroEffectsSystem';
@@ -26,6 +30,7 @@ import {
 import {
   computeNupSlotOffset,
   getBandEnergy,
+  hasActiveClipPostFx,
   MAX_NUP_INSTANCES,
   resolveAnimatedClip,
   resolveInstanceBands,
@@ -563,6 +568,70 @@ export function ClipMiniPreview({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      interface Preview2dPostFxPipeline {
+        renderer: THREE.WebGLRenderer;
+        composer: ClipPostFxComposer;
+        scene: THREE.Scene;
+        camera: THREE.OrthographicCamera;
+        texture: THREE.CanvasTexture;
+        geo: THREE.PlaneGeometry;
+        mat: THREE.MeshBasicMaterial;
+      }
+      let gl2d: Preview2dPostFxPipeline | null = null;
+      let gl2dFailed = false;
+
+      const ensureGl2d = (): Preview2dPostFxPipeline | null => {
+        if (gl2d || gl2dFailed) return gl2d;
+        try {
+          const glRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+          const glDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          glRenderer.outputColorSpace = THREE.SRGBColorSpace;
+          glRenderer.setPixelRatio(glDpr);
+          glRenderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
+          glRenderer.domElement.style.width = '100%';
+          glRenderer.domElement.style.height = '100%';
+          glRenderer.domElement.style.display = 'none';
+          host.appendChild(glRenderer.domElement);
+
+          const composer = createClipPostFxComposer(glRenderer, false);
+          composer.resize(PREVIEW_WIDTH, PREVIEW_HEIGHT, glDpr);
+
+          const texture = new THREE.CanvasTexture(canvas);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.minFilter = THREE.LinearFilter;
+          texture.magFilter = THREE.LinearFilter;
+          texture.generateMipmaps = false;
+
+          const overlayScene = new THREE.Scene();
+          const overlayCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+          const geo = new THREE.PlaneGeometry(2, 2);
+          const mat = new THREE.MeshBasicMaterial({
+            map: texture,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+            toneMapped: false,
+          });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.frustumCulled = false;
+          overlayScene.add(mesh);
+
+          gl2d = {
+            renderer: glRenderer,
+            composer,
+            scene: overlayScene,
+            camera: overlayCamera,
+            texture,
+            geo,
+            mat,
+          };
+          return gl2d;
+        } catch {
+          gl2dFailed = true;
+          return null;
+        }
+      };
+
       let raf = 0;
       let lastTs = performance.now();
       let elapsed = 0;
@@ -666,12 +735,17 @@ export function ClipMiniPreview({
         const cx = w / 2;
         const cy = h / 2;
 
+        const want2dPostFx = hasActiveClipPostFx(c.postFx);
+        const postFxPipe = want2dPostFx ? ensureGl2d() : null;
+
         ctx.clearRect(0, 0, w, h);
-        const bgGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, w * 0.65);
-        bgGrad.addColorStop(0, '#090d22');
-        bgGrad.addColorStop(1, '#020308');
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, w, h);
+        if (!postFxPipe) {
+          const bgGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, w * 0.65);
+          bgGrad.addColorStop(0, '#090d22');
+          bgGrad.addColorStop(1, '#020308');
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(0, 0, w, h);
+        }
 
         if (c.effectKey === 'bassShockwaves') {
           const shape = c.shockwaveShape ?? 'ring';
@@ -1480,12 +1554,54 @@ export function ClipMiniPreview({
           }
         }
 
+        if (postFxPipe && c.postFx) {
+          if (canvas.style.display !== 'none') {
+            canvas.style.display = 'none';
+          }
+          if (postFxPipe.renderer.domElement.style.display !== 'block') {
+            postFxPipe.renderer.domElement.style.display = 'block';
+          }
+          postFxPipe.texture.needsUpdate = true;
+          postFxPipe.renderer.setRenderTarget(null);
+          postFxPipe.renderer.setClearColor(0x03040d, 1);
+          postFxPipe.renderer.clear(true, true, true);
+          const previewDropFlash2d = Math.max(0, (metrics.bassEnergy - 0.65) * 2.2);
+          postFxPipe.composer.renderIsolatedClip({
+            postFx: c.postFx,
+            metrics,
+            elapsed,
+            reducedMotion: false,
+            dropFlash: previewDropFlash2d,
+            fadeFactor,
+            additive: false,
+            destination: null,
+            renderClip: () => {
+              postFxPipe.renderer.render(postFxPipe.scene, postFxPipe.camera);
+            },
+          });
+        } else {
+          if (canvas.style.display !== 'block') {
+            canvas.style.display = 'block';
+          }
+          if (gl2d && gl2d.renderer.domElement.style.display !== 'none') {
+            gl2d.renderer.domElement.style.display = 'none';
+          }
+        }
+
         raf = window.requestAnimationFrame(draw2d);
       };
 
       raf = window.requestAnimationFrame(draw2d);
       return () => {
         window.cancelAnimationFrame(raf);
+        if (gl2d) {
+          gl2d.composer.dispose();
+          gl2d.texture.dispose();
+          gl2d.geo.dispose();
+          gl2d.mat.dispose();
+          gl2d.renderer.dispose();
+          gl2d = null;
+        }
         host.innerHTML = '';
       };
     }
@@ -1498,14 +1614,18 @@ export function ClipMiniPreview({
       return;
     }
 
+    const previewDpr = Math.min(window.devicePixelRatio || 1, 1.5);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(previewDpr);
     renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
+
+    const clipPostFxComposer = createClipPostFxComposer(renderer, false);
+    clipPostFxComposer.resize(PREVIEW_WIDTH, PREVIEW_HEIGHT, previewDpr);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x03040d);
@@ -2976,7 +3096,38 @@ export function ClipMiniPreview({
         }
       }
 
-      renderer.render(scene, camera);
+      if (hasActiveClipPostFx(c.postFx)) {
+        const isAdditiveLayer =
+          c.effectKey === 'tunnelRings' ||
+          c.effectKey === 'laserBeams' ||
+          c.effectKey === 'particleSwarm' ||
+          c.effectKey === 'teslaArcs' ||
+          (c.effectKey === 'milkdrop' && c.milkdropBlendMode === 'additive') ||
+          (c.effectKey === 'imageWarp' && c.imageWarpBlendMode === 'additive') ||
+          (c.effectKey === 'neonArt' && c.neonArtBlendMode === 'additive');
+        const savedBg = scene.background;
+        renderer.setRenderTarget(null);
+        renderer.setClearColor(0x03040d, 1);
+        renderer.clear(true, true, true);
+        scene.background = null;
+        const previewDropFlash = Math.max(0, (metrics.bassEnergy - 0.65) * 2.2);
+        clipPostFxComposer.renderIsolatedClip({
+          postFx: c.postFx!,
+          metrics,
+          elapsed,
+          reducedMotion: false,
+          dropFlash: previewDropFlash,
+          fadeFactor,
+          additive: isAdditiveLayer,
+          destination: null,
+          renderClip: () => {
+            renderer.render(scene, camera);
+          },
+        });
+        scene.background = savedBg;
+      } else {
+        renderer.render(scene, camera);
+      }
       raf = window.requestAnimationFrame(tick);
     };
 
@@ -2984,6 +3135,7 @@ export function ClipMiniPreview({
 
     return () => {
       window.cancelAnimationFrame(raf);
+      clipPostFxComposer.dispose();
       tunnelGeo.dispose();
       wireMat.dispose();
       solidMat.dispose();
