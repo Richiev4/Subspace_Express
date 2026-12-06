@@ -7,8 +7,11 @@ import {
   CITY_TURN_BEATS_OPTIONS,
   CITY_TURN_DIRECTION_OPTIONS,
   COPPER_STYLE_OPTIONS,
+  DOOM_MAZE_STYLE_OPTIONS,
   FRACTAL_STYLE_OPTIONS,
   GLENZ_SHAPE_OPTIONS,
+  IMAGE_WARP_COLOR_MODE_OPTIONS,
+  IMAGE_WARP_MODE_OPTIONS,
   LASER_LAYOUT_OPTIONS,
   NEON_ART_PALETTE_OPTIONS,
   NEON_ART_STYLE_OPTIONS,
@@ -29,6 +32,8 @@ import {
   type AudioCueMarker,
   type AudioSection,
   type AudioSectionKind,
+  type CustomFractalImage,
+  type CustomMilkdropPreset,
   type EffectLayerKey,
   type EnvironmentSettingsMap,
   type Plane3dStyle,
@@ -38,6 +43,8 @@ import {
   type TimelineTrack,
   type VectorModelDefinition,
 } from '../types/visualizer';
+import { BUILTIN_FRACTAL_IMAGES } from '../graphics/imageWarpSystem';
+import { getAllMilkdropPresets } from '../graphics/milkdropPresetDecoder';
 
 const MIN_CLIP_SPAN = 3;
 const MIN_SECTION_SPAN = 2.4;
@@ -753,6 +760,8 @@ function buildEffectExtras(
   section: AudioSection,
   recommended: EnvironmentSettingsMap['tunnel']['effects'],
   vectorModelIds: readonly string[],
+  milkdropPresetIds: readonly string[],
+  fractalImageIds: readonly string[],
 ): Partial<TimelineEffectClip> {
   const calm = section.kind === 'breakdown' || section.kind === 'fadeIn' || section.kind === 'fadeOut';
   const highEnergy = section.kind === 'beat' || section.kind === 'buildup';
@@ -822,6 +831,17 @@ function buildEffectExtras(
           companion === 'vectorModels' ? pickRandom(vectorModelIds) : undefined,
       };
     }
+    case 'doomMaze': {
+      return {
+        theme,
+        doomMazeStyle: pickRandom(DOOM_MAZE_STYLE_OPTIONS).id,
+        doomMazeSpeed: round2(calm ? randomRange(0.7, 1.0) : randomRange(1.0, 1.55)),
+        doomMazeDoorFreq: round2(randomRange(0.45, 0.85)),
+        doomMazeRoomRatio: round2(randomRange(0.35, 0.7)),
+        doomMazeOutdoorRatio: round2(randomRange(0.25, 0.55)),
+        doomMazeSeed: Math.floor(randomRange(1, 40)),
+      };
+    }
     case 'cloudFlythrough': {
       const storminess = calm
         ? round2(randomRange(0.05, 0.28))
@@ -870,10 +890,22 @@ function buildEffectExtras(
       };
     case 'milkdrop':
       return {
+        milkdropPresetId: milkdropPresetIds.length > 0 ? pickRandom(milkdropPresetIds) : undefined,
         milkdropAutoCycle: true,
-        milkdropCycleSeconds: 12,
+        milkdropCycleSeconds: highEnergy ? 10 : 14,
         milkdropBlendSeconds: 2.2,
         milkdropBlendMode: 'screen',
+      };
+    case 'imageWarp':
+      return {
+        imageWarpImageId: fractalImageIds.length > 0 ? pickRandom(fractalImageIds) : undefined,
+        imageWarpMode: pickRandom(IMAGE_WARP_MODE_OPTIONS).id,
+        imageWarpColorMode: pickRandom(IMAGE_WARP_COLOR_MODE_OPTIONS).id,
+        imageWarpBlendMode: highEnergy ? 'screen' : 'lumaKey',
+        imageWarpAutoCycle: highEnergy && Math.random() < 0.5,
+        imageWarpCycleSeconds: 10,
+        imageWarpBeatRipple: round2(highEnergy ? randomRange(0.75, 1.3) : randomRange(0.35, 0.7)),
+        imageWarpWarpAmount: round2(calm ? randomRange(0.55, 0.95) : randomRange(0.95, 1.45)),
       };
     case 'neonArt':
       return {
@@ -1049,25 +1081,38 @@ function snapOffsetWithin(
 }
 
 const FX1_POOLS: Record<Exclude<AudioSectionKind, 'silence'>, readonly EffectLayerKey[]> = {
-  fadeIn: ['milkyWaySky', 'starfield', 'nebulaClouds', 'cloudFlythrough', 'neonArt'],
-  breakdown: ['milkyWaySky', 'nebulaClouds', 'cloudFlythrough', 'starfield', 'plane3d', 'neonArt'],
-  buildup: ['nebulaClouds', 'cloudFlythrough', 'plasmaField', 'starfield', 'milkyWaySky', 'neonArt'],
-  beat: ['starfield', 'milkyWaySky', 'cloudFlythrough', 'plasmaField', 'plane3d', 'neonArt'],
-  fadeOut: ['milkyWaySky', 'starfield', 'nebulaClouds', 'cloudFlythrough'],
+  fadeIn: ['milkyWaySky', 'starfield', 'nebulaClouds', 'cloudFlythrough', 'neonArt', 'milkdrop', 'imageWarp'],
+  breakdown: ['milkyWaySky', 'nebulaClouds', 'cloudFlythrough', 'starfield', 'plane3d', 'neonArt', 'milkdrop', 'imageWarp'],
+  buildup: ['nebulaClouds', 'cloudFlythrough', 'plasmaField', 'starfield', 'milkyWaySky', 'neonArt', 'milkdrop', 'imageWarp'],
+  beat: ['starfield', 'milkyWaySky', 'nebulaClouds', 'cloudFlythrough', 'plasmaField', 'plane3d', 'neonArt', 'milkdrop', 'imageWarp'],
+  fadeOut: ['milkyWaySky', 'starfield', 'nebulaClouds', 'cloudFlythrough', 'milkdrop', 'neonArt'],
 };
 
 const FX2_POOLS: Record<Exclude<AudioSectionKind, 'silence'>, readonly EffectLayerKey[]> = {
-  fadeIn: ['warpPortals', 'glenzVectors', 'particleSwarm'],
-  breakdown: ['warpPortals', 'glenzVectors', 'particleSwarm', 'vectorBobs', 'waveformAnalyzer'],
-  buildup: ['warpPortals', 'tunnelRings', 'fractalCore', 'copperBars', 'laserBeams'],
-  beat: ['tunnel', 'cityFlythrough', 'tunnelRings', 'fractalCore', 'plane3d', 'vectorModels'],
-  fadeOut: ['particleSwarm', 'glenzVectors'],
+  fadeIn: ['warpPortals', 'glenzVectors', 'particleSwarm', 'imageWarp', 'milkdrop'],
+  breakdown: ['warpPortals', 'glenzVectors', 'particleSwarm', 'vectorBobs', 'waveformAnalyzer', 'imageWarp', 'milkdrop'],
+  buildup: ['warpPortals', 'tunnelRings', 'fractalCore', 'copperBars', 'laserBeams', 'imageWarp'],
+  beat: [
+    'tunnel',
+    'cityFlythrough',
+    'doomMaze',
+    'tunnelRings',
+    'fractalCore',
+    'plane3d',
+    'vectorModels',
+    'milkdrop',
+    'imageWarp',
+    'glenzVectors',
+    'vectorBobs',
+    'copperBars',
+  ],
+  fadeOut: ['particleSwarm', 'glenzVectors', 'imageWarp'],
 };
 
 const FX3_POOLS: Record<Exclude<AudioSectionKind, 'silence'>, readonly EffectLayerKey[]> = {
-  fadeIn: ['particleSwarm', 'waveformAnalyzer'],
-  breakdown: ['waveformAnalyzer', 'particleSwarm', 'spectrumAnalyzer'],
-  buildup: ['speedStreaks', 'laserBeams', 'teslaArcs', 'copperBars'],
+  fadeIn: ['particleSwarm', 'waveformAnalyzer', 'spectrumAnalyzer'],
+  breakdown: ['waveformAnalyzer', 'particleSwarm', 'spectrumAnalyzer', 'vuMeters'],
+  buildup: ['speedStreaks', 'laserBeams', 'teslaArcs', 'copperBars', 'bassShockwaves'],
   beat: [
     'bassShockwaves',
     'spikeBall',
@@ -1078,14 +1123,17 @@ const FX3_POOLS: Record<Exclude<AudioSectionKind, 'silence'>, readonly EffectLay
     'vectorModels',
     'spectrumAnalyzer',
     'vuMeters',
+    'waveformAnalyzer',
+    'particleSwarm',
+    'amigaScroller',
   ],
-  fadeOut: ['waveformAnalyzer', 'particleSwarm'],
+  fadeOut: ['waveformAnalyzer', 'particleSwarm', 'vuMeters'],
 };
 
 const FX4_POOLS: Record<Exclude<AudioSectionKind, 'silence'>, readonly EffectLayerKey[]> = {
   fadeIn: ['bloomGlow'],
-  breakdown: ['bloomGlow'],
-  buildup: ['warpAberration', 'bloomGlow'],
+  breakdown: ['bloomGlow', 'warpAberration'],
+  buildup: ['warpAberration', 'bloomGlow', 'crtGlitch'],
   beat: ['bloomGlow', 'warpAberration', 'crtGlitch', 'bassShockwaves', 'amigaScroller'],
   fadeOut: ['bloomGlow'],
 };
@@ -1207,19 +1255,43 @@ export interface AutoTimelineOptions {
   trackCount?: 1 | 2 | 3 | 4;
   /** Whether complete all-track blank gaps (silent/dramatic pauses) are allowed. Defaults to false. */
   allowCompleteGaps?: boolean;
+  /** Optional user-imported MilkDrop presets available for auto selection. */
+  customMilkdropPresets?: CustomMilkdropPreset[];
+  /** Optional user-uploaded fractal / warp images available for auto selection. */
+  customFractalImages?: CustomFractalImage[];
 }
 
 const SINGLE_TRACK_BEAT_POOL: readonly EffectLayerKey[] = [
   'tunnel',
-  'cityFlythrough',
-  'cloudFlythrough',
   'tunnelRings',
-  'fractalCore',
+  'warpPortals',
   'plane3d',
-  'plasmaField',
-  'neonArt',
+  'cityFlythrough',
+  'doomMaze',
+  'cloudFlythrough',
   'starfield',
+  'milkyWaySky',
+  'nebulaClouds',
+  'speedStreaks',
+  'bassShockwaves',
   'vectorModels',
+  'spikeBall',
+  'boingBall',
+  'copperBars',
+  'vectorBobs',
+  'plasmaField',
+  'glenzVectors',
+  'laserBeams',
+  'fractalCore',
+  'particleSwarm',
+  'teslaArcs',
+  'milkdrop',
+  'imageWarp',
+  'neonArt',
+  'spectrumAnalyzer',
+  'vuMeters',
+  'waveformAnalyzer',
+  'amigaScroller',
 ];
 
 const WILD_FX2_EXTRA_POOL: readonly EffectLayerKey[] = [
@@ -1230,6 +1302,17 @@ const WILD_FX2_EXTRA_POOL: readonly EffectLayerKey[] = [
   'copperBars',
   'vectorBobs',
   'plasmaField',
+  'milkdrop',
+  'imageWarp',
+  'speedStreaks',
+  'bassShockwaves',
+  'spectrumAnalyzer',
+  'vuMeters',
+  'waveformAnalyzer',
+  'amigaScroller',
+  'bloomGlow',
+  'warpAberration',
+  'crtGlitch',
 ];
 
 const WILD_FX3_EXTRA_POOL: readonly EffectLayerKey[] = [
@@ -1239,6 +1322,11 @@ const WILD_FX3_EXTRA_POOL: readonly EffectLayerKey[] = [
   'vectorBobs',
   'particleSwarm',
   'waveformAnalyzer',
+  'imageWarp',
+  'milkdrop',
+  'bloomGlow',
+  'warpAberration',
+  'crtGlitch',
 ];
 
 function lerp(a: number, b: number, t: number): number {
@@ -1291,6 +1379,13 @@ export function buildAutoTimelineFromStructure(
     ...PRESET_VECTOR_MODEL_IDS,
     ...customVectorModels.map((m) => m.id),
   ];
+  const milkdropPresetIds = getAllMilkdropPresets(options.customMilkdropPresets ?? []).map(
+    (p) => p.id,
+  );
+  const fractalImageIds = [
+    ...BUILTIN_FRACTAL_IMAGES.map((img) => img.id),
+    ...(options.customFractalImages ?? []).map((img) => img.id),
+  ];
 
   let clips: TimelineEffectClip[] = [];
   let clipCounter = 0;
@@ -1320,9 +1415,11 @@ export function buildAutoTimelineFromStructure(
       return 'tunnel';
     }
     const expandedPool =
-      r > 0.65 && Math.random() < (r - 0.55) * 0.75
+      !useFx3
         ? [...pool, ...WILD_FX2_EXTRA_POOL]
-        : pool;
+        : r > 0.65 && Math.random() < (r - 0.55) * 0.75
+          ? [...pool, ...WILD_FX2_EXTRA_POOL]
+          : pool;
     const candidates = canTransitionToTunnel(nextSec)
       ? expandedPool
       : expandedPool.filter((key) => key !== 'warpPortals');
@@ -1374,7 +1471,15 @@ export function buildAutoTimelineFromStructure(
       fOut = round1(fOut * scale);
     }
 
-    const extras = buildEffectExtras(effectKey, theme, section, recommended, vectorModelIds);
+    const extras = buildEffectExtras(
+      effectKey,
+      theme,
+      section,
+      recommended,
+      vectorModelIds,
+      milkdropPresetIds,
+      fractalImageIds,
+    );
 
     clips.push({
       id: `fx-auto-${effectKey}-${stamp}-${clipCounter++}`,
@@ -2014,9 +2119,11 @@ export function buildAutoTimelineFromStructure(
     // FX 3: Beat-reactive midground accents
     if (useFx3) {
       const fx3BasePool =
-        r > 0.65 && Math.random() < (r - 0.55) * 0.7
-          ? [...FX3_POOLS.beat, ...WILD_FX3_EXTRA_POOL]
-          : FX3_POOLS.beat;
+        !useFx4
+          ? [...FX3_POOLS.beat, ...FX4_POOLS.beat]
+          : r > 0.65 && Math.random() < (r - 0.55) * 0.7
+            ? [...FX3_POOLS.beat, ...WILD_FX3_EXTRA_POOL]
+            : FX3_POOLS.beat;
 
       if (usingUserMarkers) {
         if (Math.random() < lerp(0.95, 0.75, r)) {
@@ -2253,7 +2360,15 @@ export function buildAutoTimelineFromStructure(
         const bridgeKey = pickDifferent(FX1_POOLS.breakdown, lastFx1);
         lastFx1 = bridgeKey;
         const bridgeTheme = lastTheme ?? pickRandom(THEME_IDS);
-        const extras = buildEffectExtras(bridgeKey, bridgeTheme, bridgeSec, recommended, vectorModelIds);
+        const extras = buildEffectExtras(
+          bridgeKey,
+          bridgeTheme,
+          bridgeSec,
+          recommended,
+          vectorModelIds,
+          milkdropPresetIds,
+          fractalImageIds,
+        );
         clips.push({
           id: `fx-auto-${bridgeKey}-${stamp}-${clipCounter++}`,
           trackId: fx1.id,

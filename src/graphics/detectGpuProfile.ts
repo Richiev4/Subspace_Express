@@ -36,6 +36,7 @@ function formatRendererName(rawRenderer: string): string {
 export function buildRecommendedEffects(tier: GpuTier): VisualEffectsConfig {
   const extraDefaults = {
     cityFlythrough: false,
+    doomMaze: false,
     cloudFlythrough: false,
     boingBall: false,
     copperBars: false,

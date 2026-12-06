@@ -21,6 +21,7 @@ import {
 import { createAmigaScrollerSystem } from '../graphics/amigaScrollerSystem';
 import { createAudioMeterOverlaySystem } from '../graphics/audioMeterOverlaySystem';
 import { createCityFlythroughSystem } from '../graphics/cityFlythroughSystem';
+import { createDoomMazeSystem } from '../graphics/doomMazeSystem';
 import { createCloudFlythroughSystem } from '../graphics/cloudFlythroughSystem';
 import { createPlane3dSystem } from '../graphics/plane3dSystem';
 import { createRetroEffectsSystem } from '../graphics/retroEffectsSystem';
@@ -368,6 +369,9 @@ export function SubspaceCanvas({
     // 2a-bis2. 3D Procedural City Flythrough System
     const cityFlythroughSystem = createCityFlythroughSystem(scene, maxAnisotropy);
 
+    // 2a-bis2b. 3D Doom Labyrinth Maze System
+    const doomMazeSystem = createDoomMazeSystem(scene, maxAnisotropy);
+
     // 2a-bis3. 3D Cloud & Storm Flythrough System
     const cloudFlythroughSystem = createCloudFlythroughSystem(scene);
 
@@ -706,6 +710,7 @@ export function SubspaceCanvas({
       plane3d: 35,
       cloudFlythrough: 36,
       cityFlythrough: 38,
+      doomMaze: 39,
       tunnel: 40,
       tunnelRings: 50,
       copperBars: 55,
@@ -1029,6 +1034,7 @@ export function SubspaceCanvas({
             starfield: false,
             plane3d: false,
             cityFlythrough: false,
+            doomMaze: false,
             cloudFlythrough: false,
             milkyWaySky: false,
             nebulaClouds: false,
@@ -1429,6 +1435,28 @@ export function SubspaceCanvas({
               cityReverse: activeClip.cityReverse,
               cityPulseBeats: activeClip.cityPulseBeats,
               cityCloudSky: activeClip.cityCloudSky,
+              doomMazeStyle: activeClip.doomMazeStyle,
+              doomMazeSpeed: activeClip.doomMazeSpeed,
+              doomMazeDoorFreq: activeClip.doomMazeDoorFreq,
+              doomMazeRoomRatio: activeClip.doomMazeRoomRatio,
+              doomMazeOutdoorRatio: activeClip.doomMazeOutdoorRatio,
+              doomMazeHeadBob: activeClip.doomMazeHeadBob,
+              doomMazeHeadBobEnabled: activeClip.doomMazeHeadBobEnabled,
+              doomMazeHeadBobBeatSync: activeClip.doomMazeHeadBobBeatSync,
+              doomMazeAudioPulse: activeClip.doomMazeAudioPulse,
+              doomMazeSeed: activeClip.doomMazeSeed,
+              doomMazePrimaryColor: activeClip.doomMazePrimaryColor,
+              doomMazeAccentColor: activeClip.doomMazeAccentColor,
+              doomMazeWallScreenFreq: activeClip.doomMazeWallScreenFreq,
+              doomMazeWallSpectrum: activeClip.doomMazeWallSpectrum,
+              doomMazeWallVu: activeClip.doomMazeWallVu,
+              doomMazeWallWaveform: activeClip.doomMazeWallWaveform,
+              doomMazeWallScroller: activeClip.doomMazeWallScroller,
+              doomMazeWallScrollerText: activeClip.doomMazeWallScrollerText,
+              doomMazeWallLightMode: activeClip.doomMazeWallLightMode,
+              doomMazeWallLightRate: activeClip.doomMazeWallLightRate,
+              doomMazeWallColorCycle: activeClip.doomMazeWallColorCycle,
+              doomMazeWallColorCycleSpeed: activeClip.doomMazeWallColorCycleSpeed,
               cloudStorminess: activeClip.cloudStorminess,
               cloudSpeed: activeClip.cloudSpeed,
               cloudDensity: activeClip.cloudDensity,
@@ -1784,11 +1812,101 @@ export function SubspaceCanvas({
           speedMultiplier = cityResult.speedMultiplier;
         }
 
-        // Align layered tunnel/ring overlay around camera when cruising in space, starfield, or city flythrough
+        // Update 3D Doom Labyrinth Maze (drives first-person camera when active and not overridden by tunnel or city)
+        const doomOverride = clipOverrides.doomMaze;
+        const doomMetrics = applyBeatSyncMetrics(
+          metrics,
+          isClipBeatSynced(doomOverride),
+          beatSyncState,
+        );
+        const doomPalette = doomOverride?.theme
+          ? THEME_PALETTES[doomOverride.theme]
+          : activePalette;
+        const skipDoomCamera = skipCityCamera || (cityResult.active && !skipCityCamera);
+        const doomOrderNow = layerOrderMap.doomMaze;
+        const externalSkyActive =
+          !skipDoomCamera &&
+          ((activeEffects.milkyWaySky && layerOrderMap.milkyWaySky < doomOrderNow) ||
+            (activeEffects.nebulaClouds && layerOrderMap.nebulaClouds < doomOrderNow) ||
+            (activeEffects.starfield && layerOrderMap.starfield < doomOrderNow) ||
+            (activeEffects.milkdrop && layerOrderMap.milkdrop < doomOrderNow) ||
+            (activeEffects.imageWarp && layerOrderMap.imageWarp < doomOrderNow) ||
+            (activeEffects.neonArt && layerOrderMap.neonArt < doomOrderNow) ||
+            (activeEffects.plasmaField && layerOrderMap.plasmaField < doomOrderNow) ||
+            (activeEffects.plane3d && layerOrderMap.plane3d < doomOrderNow) ||
+            (activeEffects.cloudFlythrough && layerOrderMap.cloudFlythrough < doomOrderNow) ||
+            (activeEffects.copperBars && layerOrderMap.copperBars < doomOrderNow) ||
+            (activeEffects.laserBeams && layerOrderMap.laserBeams < doomOrderNow) ||
+            (activeEffects.particleSwarm && layerOrderMap.particleSwarm < doomOrderNow) ||
+            (activeEffects.vectorModels && layerOrderMap.vectorModels < doomOrderNow) ||
+            (activeEffects.glenzVectors && layerOrderMap.glenzVectors < doomOrderNow) ||
+            (activeEffects.vectorBobs && layerOrderMap.vectorBobs < doomOrderNow) ||
+            (activeEffects.boingBall && layerOrderMap.boingBall < doomOrderNow) ||
+            (activeEffects.fractalCore && layerOrderMap.fractalCore < doomOrderNow) ||
+            (activeEffects.spikeBall && layerOrderMap.spikeBall < doomOrderNow) ||
+            (activeEffects.teslaArcs && layerOrderMap.teslaArcs < doomOrderNow) ||
+            (activeEffects.speedStreaks && layerOrderMap.speedStreaks < doomOrderNow) ||
+            (activeEffects.bassShockwaves && layerOrderMap.bassShockwaves < doomOrderNow) ||
+            ((activeEffects.tunnelRings || tunnelState.ringsActive) &&
+              layerOrderMap.tunnelRings < doomOrderNow));
+        const doomResult = doomMazeSystem.update({
+          enabled: activeEffects.doomMaze,
+          camera,
+          delta,
+          elapsed,
+          metrics: doomMetrics,
+          reducedMotion,
+          palette: doomPalette,
+          isPlaying,
+          frequencyData: activeEffects.doomMaze ? engine.getMeterFrequencyData() : undefined,
+          timeDomainData: activeEffects.doomMaze ? engine.getTimeDomainData() : undefined,
+          leftTimeDomainData: activeEffects.doomMaze ? engine.getLeftTimeDomainData() : undefined,
+          rightTimeDomainData: activeEffects.doomMaze ? engine.getRightTimeDomainData() : undefined,
+          style: doomOverride?.doomMazeStyle,
+          speed: doomOverride?.doomMazeSpeed,
+          doorFrequency: doomOverride?.doomMazeDoorFreq,
+          roomRatio: doomOverride?.doomMazeRoomRatio,
+          outdoorRatio: doomOverride?.doomMazeOutdoorRatio,
+          headBob: doomOverride?.doomMazeHeadBob,
+          headBobEnabled: doomOverride?.doomMazeHeadBobEnabled,
+          headBobBeatSync: doomOverride?.doomMazeHeadBobBeatSync,
+          beatPosition: frameBeatPos,
+          beatEnv: beatSyncState.beatEnv,
+          audioPulse: doomOverride?.doomMazeAudioPulse,
+          seed: doomOverride?.doomMazeSeed,
+          primaryColor: doomOverride?.doomMazePrimaryColor,
+          accentColor: doomOverride?.doomMazeAccentColor,
+          wallScreenFrequency: doomOverride?.doomMazeWallScreenFreq,
+          wallSpectrum: doomOverride?.doomMazeWallSpectrum,
+          wallVuMeters: doomOverride?.doomMazeWallVu,
+          wallWaveform: doomOverride?.doomMazeWallWaveform,
+          wallScroller: doomOverride?.doomMazeWallScroller,
+          wallScrollerText: resolveScrollerText(
+            doomOverride?.doomMazeWallScrollerText,
+            trackTitleRef.current,
+            true,
+          ),
+          wallLightMode: doomOverride?.doomMazeWallLightMode,
+          wallLightRate: doomOverride?.doomMazeWallLightRate,
+          wallColorCycle: doomOverride?.doomMazeWallColorCycle,
+          wallColorCycleSpeed: doomOverride?.doomMazeWallColorCycleSpeed,
+          intensity: doomOverride?.intensity,
+          reactivity: doomOverride?.reactivity,
+          renderOrder: doomOrderNow,
+          depthTest: true,
+          skipCameraUpdate: skipDoomCamera,
+          externalSkyActive,
+        });
+        if (doomResult.active && !skipDoomCamera) {
+          speedMultiplier = doomResult.speedMultiplier;
+        }
+
+        // Align layered tunnel/ring overlay around camera when cruising in space, starfield, city, or doom maze
         const overlayInSpace =
           (isStarfieldMode && starfieldCruiseActive) ||
           tunnelState.phase === 'IN_SPACE' ||
-          (cityResult.active && !skipCityCamera);
+          (cityResult.active && !skipCityCamera) ||
+          (doomResult.active && !skipDoomCamera);
         if (
           overlayInSpace &&
           (activeEffects.tunnel || activeEffects.tunnelRings || tunnelState.ringsActive)
@@ -1802,7 +1920,9 @@ export function SubspaceCanvas({
         const baseFov =
           cityResult.active && !skipCityCamera
             ? cityResult.targetFov
-            : THREE.MathUtils.lerp(tunnelState.baseFov, starfieldFov, starfieldWeight);
+            : doomResult.active && !skipDoomCamera
+              ? doomResult.targetFov
+              : THREE.MathUtils.lerp(tunnelState.baseFov, starfieldFov, starfieldWeight);
         camera.fov = THREE.MathUtils.damp(camera.fov, baseFov, 4.8, delta);
         const targetFar =
           cityResult.active && !skipCityCamera && cityResult.spaceAltitudeFactor > 0.001
@@ -1827,6 +1947,10 @@ export function SubspaceCanvas({
           cameraLight.position.copy(camera.position);
           cameraLight.color.set(cityOverride?.cityPrimaryColor ?? cityPalette.tunnelHex);
           cameraLight.intensity = 2.0 + metrics.bassEnergy * 1.6;
+        } else if (doomResult.active) {
+          cameraLight.position.copy(camera.position);
+          cameraLight.color.set(doomOverride?.doomMazePrimaryColor ?? doomPalette.tunnelHex);
+          cameraLight.intensity = 1.4 + metrics.bassEnergy * 1.0;
         }
 
         // Update Milky Way galactic sky-sphere (independent from 3D Starfield)
@@ -2441,6 +2565,7 @@ export function SubspaceCanvas({
         const planeOrder = layerOrderMap.plane3d;
         const cloudOrder = layerOrderMap.cloudFlythrough;
         const cityOrder = layerOrderMap.cityFlythrough;
+        const doomOrder = layerOrderMap.doomMaze;
         const starOrder = layerOrderMap.starfield;
         const milkyOrder = layerOrderMap.milkyWaySky;
         const nebulaOrder = layerOrderMap.nebulaClouds;
@@ -2450,12 +2575,14 @@ export function SubspaceCanvas({
         const hasDepthWriterBelow = (order: number) =>
           (activeEffects.tunnel && order > tunnelOrder) ||
           (activeEffects.warpPortals && order > portalOrder) ||
-          (activeEffects.cityFlythrough && order > cityOrder);
+          (activeEffects.cityFlythrough && order > cityOrder) ||
+          (activeEffects.doomMaze && order > doomOrder);
 
         // 3D objects positioned inside the city corridor must depth-test against buildings
         const depthTestFor3dInCity = (order: number) =>
           !(activeEffects.tunnel && order > tunnelOrder) &&
           !(activeEffects.warpPortals && order > portalOrder) &&
+          !(activeEffects.doomMaze && order > doomOrder) &&
           (cityResult.active || !(activeEffects.cityFlythrough && order > cityOrder));
 
         const hasAnyVisibleLayerBelow = (order: number) =>
@@ -2464,6 +2591,7 @@ export function SubspaceCanvas({
           (activeEffects.plane3d && order > planeOrder) ||
           (activeEffects.cloudFlythrough && order > cloudOrder) ||
           (activeEffects.cityFlythrough && order > cityOrder) ||
+          (activeEffects.doomMaze && order > doomOrder) ||
           (activeEffects.tunnel && order > tunnelOrder) ||
           ((activeEffects.tunnelRings || tunnelState.ringsActive) && order > ringsOrder) ||
           (activeEffects.warpPortals && order > portalOrder) ||
@@ -2538,6 +2666,9 @@ export function SubspaceCanvas({
             scene.fog.color.copy(cloudResult.horizonColor);
             scene.fog.density =
               THREE.MathUtils.lerp(0.0036, 0.0058, cloudResult.storminess) * altFogScale;
+          } else if (doomResult.active && !skipDoomCamera) {
+            scene.fog.color.copy(doomResult.fogColor);
+            scene.fog.density = doomResult.fogDensity;
           } else {
             scene.fog.color.setHex(0x030308);
             scene.fog.density = 0.0085 * altFogScale;
@@ -3123,6 +3254,7 @@ export function SubspaceCanvas({
         const hasDepthWriterBelowTunnel =
           (activeEffects.warpPortals && tunnelOrder > portalOrder) ||
           (activeEffects.cityFlythrough && tunnelOrder > cityOrder) ||
+          (activeEffects.doomMaze && tunnelOrder > doomOrder) ||
           (activeEffects.vectorModels && tunnelOrder > vectorOrder) ||
           (activeEffects.boingBall && tunnelOrder > layerOrderMap.boingBall) ||
           (activeEffects.spikeBall && tunnelOrder > spikeBallOrder) ||
@@ -3364,6 +3496,13 @@ export function SubspaceCanvas({
             fadeFactor: cityResult.active
               ? cityResult.edgeFadeFactor
               : (clipOverrides.cityFlythrough?.fadeFactor ?? 1),
+            additive: false,
+          },
+          {
+            objects: [doomMazeSystem.group],
+            order: layerOrderMap.doomMaze,
+            postFx: clipOverrides.doomMaze?.postFx,
+            fadeFactor: clipOverrides.doomMaze?.fadeFactor ?? 1,
             additive: false,
           },
           {
@@ -3863,6 +4002,7 @@ export function SubspaceCanvas({
       vectorModelSystem.dispose();
       plane3dSystem.dispose();
       cityFlythroughSystem.dispose();
+      doomMazeSystem.dispose();
       cloudFlythroughSystem.dispose();
       spikeBallPool.forEach((sys) => sys.dispose());
       retroEffectsSystem.dispose();

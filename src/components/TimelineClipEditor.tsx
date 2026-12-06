@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Copy,
   Diamond,
   ExternalLink,
@@ -111,6 +112,9 @@ import {
   CITY_PULSE_BEATS_OPTIONS,
   CITY_TRAFFIC_HAND_OPTIONS,
   CITY_COMPANION_OPTIONS,
+  DOOM_MAZE_STYLE_OPTIONS,
+  DOOM_MAZE_WALL_LIGHT_MODE_OPTIONS,
+  DOOM_MAZE_WALL_LIGHT_RATE_OPTIONS,
   MILKDROP_BLEND_MODE_OPTIONS,
   DEFAULT_IMAGE_WARP_SHOWCASE_MODES,
   IMAGE_WARP_MODE_OPTIONS,
@@ -122,6 +126,7 @@ import {
   type ClipPostFxSettings,
   type CustomFractalImage,
   type CustomMilkdropPreset,
+  type DoomMazeStyle,
   type EffectMarkerTriggerAction,
   type FaceTextureMirrorMode,
   type ImageWarpBlendMode,
@@ -199,6 +204,7 @@ interface TimelineClipEditorProps {
   onDeleteFractalImage?: (imageId: string) => void;
   onOpenVectorBuilder?: (modelId?: string) => void;
   onOpenMarkerModal?: () => void;
+  onOpenMazeDemo?: () => void;
   onSeek?: (percent: number) => void;
   onUpdateClip: (clipId: string, patch: Partial<TimelineEffectClip>) => void;
   onResetClip: (clipId: string) => void;
@@ -219,6 +225,7 @@ const FALLBACK_TUNNEL_EFFECTS: VisualEffectsConfig = {
   starfield: true,
   plane3d: false,
   cityFlythrough: false,
+  doomMaze: false,
   cloudFlythrough: false,
   milkyWaySky: true,
   nebulaClouds: false,
@@ -280,6 +287,7 @@ export function TimelineClipEditor({
   onDeleteFractalImage,
   onOpenVectorBuilder,
   onOpenMarkerModal,
+  onOpenMazeDemo,
   onSeek,
   onUpdateClip,
   onResetClip,
@@ -477,6 +485,7 @@ export function TimelineClipEditor({
     const isVectorClip = editingClip.effectKey === 'vectorModels';
     const isPlaneClip = editingClip.effectKey === 'plane3d';
     const isCityClip = editingClip.effectKey === 'cityFlythrough';
+    const isDoomMazeClip = editingClip.effectKey === 'doomMaze';
     const isCloudClip = editingClip.effectKey === 'cloudFlythrough';
     const isSpikeBallClip = editingClip.effectKey === 'spikeBall';
     const isScrollerClip = editingClip.effectKey === 'amigaScroller';
@@ -5922,6 +5931,468 @@ export function TimelineClipEditor({
                     className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
                   />
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* 3D Maze Controls */}
+          {isDoomMazeClip && (
+            <div className="w-full flex flex-col gap-2 pt-1 border-t border-slate-800/80">
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="3D Maze architectural style"
+                  className="flex flex-wrap items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <span className="text-[11px] text-slate-400 pl-1.5 pr-0.5">Theme</span>
+                  {DOOM_MAZE_STYLE_OPTIONS.map((opt) => {
+                    const active = (editingClip.doomMazeStyle ?? 'techbase') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdateClip(editingClip.id, {
+                            doomMazeStyle:
+                              opt.id === 'techbase'
+                                ? undefined
+                                : (opt.id as DoomMazeStyle),
+                          })
+                        }
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateClip(editingClip.id, {
+                      doomMazeSeed: Math.floor(1 + Math.random() * 99),
+                    })
+                  }
+                  title="Generate a new random maze layout of corridors, doors, rooms, and courtyards"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border bg-slate-900/80 border-slate-700/60 text-amber-200 hover:bg-amber-500/20 hover:border-amber-400/50 transition cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                  New Maze #{editingClip.doomMazeSeed ?? 1}
+                </button>
+
+                {onOpenMazeDemo && (
+                  <button
+                    type="button"
+                    onClick={onOpenMazeDemo}
+                    title="Walk through the 3D Maze with WASD and interact with each room's effect screen"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border bg-cyan-500/20 border-cyan-400/55 text-cyan-100 hover:bg-cyan-500/30 hover:border-cyan-300 transition cursor-pointer"
+                  >
+                    <Compass className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+                    Walkable Demo Mode
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <AnimatableSlider
+                  label="Speed"
+                  ariaLabel="Maze walk speed"
+                  paramKey="doomMazeSpeed"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0.2}
+                  max={3.0}
+                  step={0.1}
+                  value={editingClip.doomMazeSpeed ?? 1.0}
+                  formatValue={(v) => `${v.toFixed(1)}x`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-8"
+                  accentClass="text-amber-300"
+                />
+
+                <AnimatableSlider
+                  label="Doors"
+                  ariaLabel="Random sliding door frequency"
+                  paramKey="doomMazeDoorFreq"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0}
+                  max={1.0}
+                  step={0.05}
+                  value={editingClip.doomMazeDoorFreq ?? 0.65}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-9"
+                  accentClass="text-amber-300"
+                />
+
+                <AnimatableSlider
+                  label="Big Rooms"
+                  ariaLabel="Big pillared room frequency"
+                  paramKey="doomMazeRoomRatio"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0}
+                  max={1.0}
+                  step={0.05}
+                  value={editingClip.doomMazeRoomRatio ?? 0.5}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-9"
+                  accentClass="text-amber-300"
+                />
+
+                <AnimatableSlider
+                  label="Outside"
+                  ariaLabel="Open-sky outdoor courtyard frequency"
+                  paramKey="doomMazeOutdoorRatio"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0}
+                  max={1.0}
+                  step={0.05}
+                  value={editingClip.doomMazeOutdoorRatio ?? 0.35}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-9"
+                  accentClass="text-amber-300"
+                />
+
+                <div
+                  role="group"
+                  aria-label="3D Maze head bob options"
+                  className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={editingClip.doomMazeHeadBobEnabled !== false}
+                    onClick={() =>
+                      onUpdateClip(editingClip.id, {
+                        doomMazeHeadBobEnabled:
+                          editingClip.doomMazeHeadBobEnabled === false ? undefined : false,
+                      })
+                    }
+                    title="Toggle first-person walking head bob on or off"
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                      editingClip.doomMazeHeadBobEnabled !== false
+                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    Head Bob {editingClip.doomMazeHeadBobEnabled !== false ? 'On' : 'Off'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={
+                      editingClip.doomMazeHeadBobEnabled !== false &&
+                      Boolean(editingClip.doomMazeHeadBobBeatSync)
+                    }
+                    onClick={() => {
+                      const nextBeat = !editingClip.doomMazeHeadBobBeatSync;
+                      onUpdateClip(editingClip.id, {
+                        doomMazeHeadBobBeatSync: nextBeat ? true : undefined,
+                        ...(nextBeat ? { doomMazeHeadBobEnabled: undefined } : {}),
+                      });
+                    }}
+                    title="Sync head bob in time with the music beat"
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                      editingClip.doomMazeHeadBobEnabled !== false &&
+                      editingClip.doomMazeHeadBobBeatSync
+                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    On Beat
+                  </button>
+                </div>
+
+                {editingClip.doomMazeHeadBobEnabled !== false && (
+                  <AnimatableSlider
+                    label="Bob Depth"
+                    ariaLabel="First-person walking head bob depth"
+                    paramKey="doomMazeHeadBob"
+                    clip={editingClip}
+                    onUpdateClip={onUpdateClip}
+                    min={0}
+                    max={1.5}
+                    step={0.05}
+                    value={editingClip.doomMazeHeadBob ?? 0.65}
+                    formatValue={(v) => `${Math.round(v * 100)}%`}
+                    sliderWidthClass="w-16"
+                    valueWidthClass="w-9"
+                    accentClass="text-amber-300"
+                  />
+                )}
+
+                <AnimatableSlider
+                  label="Pulse"
+                  ariaLabel="Maze lighting audio pulse"
+                  paramKey="doomMazeAudioPulse"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0}
+                  max={2.0}
+                  step={0.1}
+                  value={editingClip.doomMazeAudioPulse ?? 1.0}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-9"
+                  accentClass="text-amber-300"
+                />
+
+                <div className="flex items-center gap-1.5 text-xs text-slate-200 bg-slate-900/80 px-2.5 py-1 rounded-xl border border-slate-700/60">
+                  <span className="text-slate-400">Lights</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(editingClip.id, { doomMazePrimaryColor: undefined })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[11px] font-medium transition cursor-pointer ${
+                      editingClip.doomMazePrimaryColor === undefined
+                        ? 'bg-slate-700/80 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Auto
+                  </button>
+                  <input
+                    type="color"
+                    aria-label="Maze primary light color"
+                    value={editingClip.doomMazePrimaryColor ?? '#38e8ff'}
+                    onChange={(e) =>
+                      onUpdateClip(editingClip.id, { doomMazePrimaryColor: e.target.value })
+                    }
+                    className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs text-slate-200 bg-slate-900/80 px-2.5 py-1 rounded-xl border border-slate-700/60">
+                  <span className="text-slate-400">Beacons</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(editingClip.id, { doomMazeAccentColor: undefined })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[11px] font-medium transition cursor-pointer ${
+                      editingClip.doomMazeAccentColor === undefined
+                        ? 'bg-slate-700/80 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Auto
+                  </button>
+                  <input
+                    type="color"
+                    aria-label="Maze accent beacon color"
+                    value={editingClip.doomMazeAccentColor ?? '#ff9f2e'}
+                    onChange={(e) =>
+                      onUpdateClip(editingClip.id, { doomMazeAccentColor: e.target.value })
+                    }
+                    className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/70">
+                <div
+                  role="group"
+                  aria-label="3D Maze wall light mode"
+                  className="flex flex-wrap items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <span className="text-[11px] text-slate-400 px-1.5">Wall Lights</span>
+                  {DOOM_MAZE_WALL_LIGHT_MODE_OPTIONS.map((opt) => {
+                    const active = (editingClip.doomMazeWallLightMode ?? 'steady') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdateClip(editingClip.id, {
+                            doomMazeWallLightMode: opt.id === 'steady' ? undefined : opt.id,
+                          })
+                        }
+                        title={`Set wall light timing mode to ${opt.label}`}
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(editingClip.doomMazeWallLightMode ?? 'steady') !== 'steady' && (
+                  <div
+                    role="group"
+                    aria-label="Wall light beat rate"
+                    className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                  >
+                    <span className="text-[11px] text-slate-400 px-1">Rate</span>
+                    {DOOM_MAZE_WALL_LIGHT_RATE_OPTIONS.map((opt) => {
+                      const active = (editingClip.doomMazeWallLightRate ?? 1) === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            onUpdateClip(editingClip.id, {
+                              doomMazeWallLightRate: opt.value === 1 ? undefined : opt.value,
+                            })
+                          }
+                          title={`Sync wall lights at ${opt.label} beat speed`}
+                          className={`px-1.5 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                            active
+                              ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                              : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div
+                  role="group"
+                  aria-label="Wall light forward colour cycle"
+                  className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={Boolean(editingClip.doomMazeWallColorCycle)}
+                    onClick={() =>
+                      onUpdateClip(editingClip.id, {
+                        doomMazeWallColorCycle: editingClip.doomMazeWallColorCycle
+                          ? undefined
+                          : true,
+                      })
+                    }
+                    title="Cycle wall light colours forwards along the maze corridor"
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                      editingClip.doomMazeWallColorCycle
+                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    Colour Cycle {editingClip.doomMazeWallColorCycle ? 'Fwd' : 'Off'}
+                  </button>
+                </div>
+
+                {editingClip.doomMazeWallColorCycle && (
+                  <AnimatableSlider
+                    label="Cycle"
+                    ariaLabel="Wall light forward colour cycle speed"
+                    paramKey="doomMazeWallColorCycleSpeed"
+                    clip={editingClip}
+                    onUpdateClip={onUpdateClip}
+                    min={0.2}
+                    max={3.0}
+                    step={0.1}
+                    value={editingClip.doomMazeWallColorCycleSpeed ?? 1.0}
+                    formatValue={(v) => `${v.toFixed(1)}×`}
+                    sliderWidthClass="w-16"
+                    valueWidthClass="w-9"
+                    accentClass="text-amber-300"
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/70">
+                <div
+                  role="group"
+                  aria-label="3D Maze wall screen visualizers"
+                  className="flex flex-wrap items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <span className="text-[11px] text-slate-400 px-1.5">Wall Screens</span>
+                  {(
+                    [
+                      {
+                        key: 'doomMazeWallSpectrum' as const,
+                        label: 'Spectrum',
+                        active: editingClip.doomMazeWallSpectrum !== false,
+                      },
+                      {
+                        key: 'doomMazeWallVu' as const,
+                        label: 'VU Meters',
+                        active: editingClip.doomMazeWallVu !== false,
+                      },
+                      {
+                        key: 'doomMazeWallWaveform' as const,
+                        label: 'Waveform',
+                        active: editingClip.doomMazeWallWaveform !== false,
+                      },
+                      {
+                        key: 'doomMazeWallScroller' as const,
+                        label: 'Scroller',
+                        active: editingClip.doomMazeWallScroller !== false,
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={item.active}
+                      onClick={() =>
+                        onUpdateClip(editingClip.id, {
+                          [item.key]: item.active ? false : undefined,
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                        item.active
+                          ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <AnimatableSlider
+                  label="Screens"
+                  ariaLabel="Wall screen frequency"
+                  paramKey="doomMazeWallScreenFreq"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0}
+                  max={1.0}
+                  step={0.05}
+                  value={editingClip.doomMazeWallScreenFreq ?? 0.22}
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-9"
+                  accentClass="text-amber-300"
+                />
+
+                {editingClip.doomMazeWallScroller !== false && (
+                  <div className="flex items-center gap-1.5 text-xs text-slate-200 bg-slate-900/80 px-2.5 py-1 rounded-xl border border-slate-700/60 flex-1 min-w-[180px] max-w-[320px]">
+                    <span className="text-slate-400 shrink-0">Text</span>
+                    <input
+                      type="text"
+                      aria-label="Wall scroller text"
+                      placeholder="Track name / default..."
+                      value={editingClip.doomMazeWallScrollerText ?? ''}
+                      onChange={(e) =>
+                        onUpdateClip(editingClip.id, {
+                          doomMazeWallScrollerText: e.target.value || undefined,
+                        })
+                      }
+                      className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}

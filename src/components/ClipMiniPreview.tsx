@@ -9,6 +9,7 @@ import {
 } from '../audio/beatSyncMetrics';
 import { ensureGoogleFontLoaded } from '../graphics/amigaScrollerSystem';
 import { createCityFlythroughSystem } from '../graphics/cityFlythroughSystem';
+import { createDoomMazeSystem } from '../graphics/doomMazeSystem';
 import {
   createClipPostFxComposer,
   type ClipPostFxComposer,
@@ -65,6 +66,10 @@ interface ClipMiniPreviewProps {
   customVectorModels?: VectorModelDefinition[];
   customMilkdropPresets?: CustomMilkdropPreset[];
   customFractalImages?: CustomFractalImage[];
+  previewWidth?: number;
+  previewHeight?: number;
+  containerClassName?: string;
+  badgeLabel?: string;
 }
 
 interface PreviewSegment {
@@ -439,6 +444,10 @@ export function ClipMiniPreview({
   customVectorModels = [],
   customMilkdropPresets = [],
   customFractalImages = [],
+  previewWidth = PREVIEW_WIDTH,
+  previewHeight = PREVIEW_HEIGHT,
+  containerClassName,
+  badgeLabel,
 }: ClipMiniPreviewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
@@ -532,6 +541,7 @@ export function ClipMiniPreview({
     clip.effectKey === 'warpPortals' ||
     clip.effectKey === 'plane3d' ||
     clip.effectKey === 'cityFlythrough' ||
+    clip.effectKey === 'doomMaze' ||
     clip.effectKey === 'cloudFlythrough' ||
     clip.effectKey === 'vectorModels' ||
     clip.effectKey === 'spikeBall' ||
@@ -558,8 +568,8 @@ export function ClipMiniPreview({
 
     if (!isWebGlEffect) {
       const canvas = document.createElement('canvas');
-      canvas.width = PREVIEW_WIDTH * 2;
-      canvas.height = PREVIEW_HEIGHT * 2;
+      canvas.width = previewWidth * 2;
+      canvas.height = previewHeight * 2;
       canvas.style.width = '100%';
       canvas.style.height = '100%';
       canvas.style.display = 'block';
@@ -587,14 +597,14 @@ export function ClipMiniPreview({
           const glDpr = Math.min(window.devicePixelRatio || 1, 1.5);
           glRenderer.outputColorSpace = THREE.SRGBColorSpace;
           glRenderer.setPixelRatio(glDpr);
-          glRenderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
+          glRenderer.setSize(previewWidth, previewHeight, false);
           glRenderer.domElement.style.width = '100%';
           glRenderer.domElement.style.height = '100%';
           glRenderer.domElement.style.display = 'none';
           host.appendChild(glRenderer.domElement);
 
           const composer = createClipPostFxComposer(glRenderer, false);
-          composer.resize(PREVIEW_WIDTH, PREVIEW_HEIGHT, glDpr);
+          composer.resize(previewWidth, previewHeight, glDpr);
 
           const texture = new THREE.CanvasTexture(canvas);
           texture.colorSpace = THREE.SRGBColorSpace;
@@ -1617,7 +1627,7 @@ export function ClipMiniPreview({
     const previewDpr = Math.min(window.devicePixelRatio || 1, 1.5);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setPixelRatio(previewDpr);
-    renderer.setSize(PREVIEW_WIDTH, PREVIEW_HEIGHT, false);
+    renderer.setSize(previewWidth, previewHeight, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
@@ -1625,13 +1635,13 @@ export function ClipMiniPreview({
     host.appendChild(renderer.domElement);
 
     const clipPostFxComposer = createClipPostFxComposer(renderer, false);
-    clipPostFxComposer.resize(PREVIEW_WIDTH, PREVIEW_HEIGHT, previewDpr);
+    clipPostFxComposer.resize(previewWidth, previewHeight, previewDpr);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x03040d);
     scene.fog = new THREE.FogExp2(0x03040d, 0.0055);
 
-    const camera = new THREE.PerspectiveCamera(68, PREVIEW_WIDTH / PREVIEW_HEIGHT, 0.1, 700);
+    const camera = new THREE.PerspectiveCamera(68, previewWidth / previewHeight, 0.1, 700);
     const hemi = new THREE.HemisphereLight(0xcffafe, 0x160f30, 1.0);
     scene.add(hemi);
     const camLight = new THREE.PointLight(0xffffff, 2.8, 120, 1.2);
@@ -1817,6 +1827,7 @@ export function ClipMiniPreview({
 
     const planePreviewSystem = createPlane3dSystem(scene);
     const cityPreviewSystem = createCityFlythroughSystem(scene, 2);
+    const doomMazePreviewSystem = createDoomMazeSystem(scene, 2);
     const cloudPreviewSystem = createCloudFlythroughSystem(scene);
     const spikeBallPreviewSystem = createSpikeBallSystem(scene);
     const retroPreviewSystem = createRetroEffectsSystem(scene);
@@ -2292,6 +2303,7 @@ export function ClipMiniPreview({
       const isVector = c.effectKey === 'vectorModels';
       const isPlane = c.effectKey === 'plane3d';
       const isCity = c.effectKey === 'cityFlythrough';
+      const isDoomMaze = c.effectKey === 'doomMaze';
       const isCloud = c.effectKey === 'cloudFlythrough';
       const cityCompanion = isCity ? (c.cityCompanionEffect ?? 'none') : 'none';
       const isSpikeBall = c.effectKey === 'spikeBall';
@@ -2320,6 +2332,7 @@ export function ClipMiniPreview({
           !isVector &&
           !isPlane &&
           !isCity &&
+          !isDoomMaze &&
           !isCloud &&
           !isSpikeBall &&
           !isRetroEffect &&
@@ -2333,6 +2346,7 @@ export function ClipMiniPreview({
       vectorPreviewGroup.visible = isVector || (isCity && cityCompanion === 'vectorModels');
       planePreviewSystem.group.visible = isPlane;
       cityPreviewSystem.group.visible = isCity;
+      doomMazePreviewSystem.group.visible = isDoomMaze;
       cloudPreviewSystem.group.visible = isCloud || (isCity && Boolean(c.cityCloudSky));
       spikeBallPreviewSystem.group.visible =
         isSpikeBall || (isCity && cityCompanion === 'spikeBall');
@@ -2349,12 +2363,13 @@ export function ClipMiniPreview({
       imageWarpPreviewSystem.group.visible = isImageWarp;
       neonArtPreviewSystem.group.visible = isNeonArt;
 
-      if (!isCity) {
+      if (!isCity && !isDoomMaze) {
         if (camera.far !== 700) {
           camera.far = 700;
           camera.updateProjectionMatrix();
         }
         if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.setHex(0x030308);
           scene.fog.density = 0.0055;
         }
       }
@@ -2522,8 +2537,8 @@ export function ClipMiniPreview({
           reducedMotion: false,
           audioEngine: engine,
           customPresets: customMilkdropPresetsRef.current,
-          viewportWidth: PREVIEW_WIDTH,
-          viewportHeight: PREVIEW_HEIGHT,
+          viewportWidth: previewWidth,
+          viewportHeight: previewHeight,
           params: {
             enabled: true,
             presetId: c.milkdropPresetId,
@@ -2550,8 +2565,8 @@ export function ClipMiniPreview({
           palette: pal,
           reducedMotion: false,
           customImages: customFractalImagesRef.current,
-          viewportWidth: PREVIEW_WIDTH,
-          viewportHeight: PREVIEW_HEIGHT,
+          viewportWidth: previewWidth,
+          viewportHeight: previewHeight,
           params: {
             enabled: true,
             imageId: c.imageWarpImageId,
@@ -2594,8 +2609,8 @@ export function ClipMiniPreview({
           metrics,
           palette: pal,
           reducedMotion: false,
-          viewportWidth: PREVIEW_WIDTH,
-          viewportHeight: PREVIEW_HEIGHT,
+          viewportWidth: previewWidth,
+          viewportHeight: previewHeight,
           params: {
             enabled: true,
             style: c.neonArtStyle,
@@ -2840,6 +2855,60 @@ export function ClipMiniPreview({
             },
           });
         }
+      } else if (isDoomMaze) {
+        const doomPreviewResult = doomMazePreviewSystem.update({
+          enabled: true,
+          camera,
+          delta: dt,
+          elapsed,
+          metrics,
+          reducedMotion: false,
+          palette: pal,
+          isPlaying: hasLiveAudio || isPlayingRef.current,
+          frequencyData: hasLiveAudio && engine ? engine.getMeterFrequencyData() : undefined,
+          timeDomainData: hasLiveAudio && engine ? engine.getTimeDomainData() : undefined,
+          leftTimeDomainData: hasLiveAudio && engine ? engine.getLeftTimeDomainData() : undefined,
+          rightTimeDomainData: hasLiveAudio && engine ? engine.getRightTimeDomainData() : undefined,
+          style: c.doomMazeStyle,
+          speed: c.doomMazeSpeed,
+          doorFrequency: c.doomMazeDoorFreq,
+          roomRatio: c.doomMazeRoomRatio,
+          outdoorRatio: c.doomMazeOutdoorRatio,
+          headBob: c.doomMazeHeadBob,
+          headBobEnabled: c.doomMazeHeadBobEnabled,
+          headBobBeatSync: c.doomMazeHeadBobBeatSync,
+          beatPosition:
+            c.doomMazeHeadBobBeatSync ||
+            (c.doomMazeWallLightMode && c.doomMazeWallLightMode !== 'steady')
+              ? elapsed * 2.0
+              : undefined,
+          audioPulse: c.doomMazeAudioPulse,
+          seed: c.doomMazeSeed,
+          primaryColor: c.doomMazePrimaryColor,
+          accentColor: c.doomMazeAccentColor,
+          wallScreenFrequency: c.doomMazeWallScreenFreq,
+          wallSpectrum: c.doomMazeWallSpectrum,
+          wallVuMeters: c.doomMazeWallVu,
+          wallWaveform: c.doomMazeWallWaveform,
+          wallScroller: c.doomMazeWallScroller,
+          wallScrollerText: c.doomMazeWallScrollerText,
+          wallLightMode: c.doomMazeWallLightMode,
+          wallLightRate: c.doomMazeWallLightRate,
+          wallColorCycle: c.doomMazeWallColorCycle,
+          wallColorCycleSpeed: c.doomMazeWallColorCycleSpeed,
+          intensity,
+          reactivity,
+          renderOrder: 10,
+        });
+        camera.fov = doomPreviewResult.targetFov;
+        camera.far = 700;
+        camera.updateProjectionMatrix();
+        if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.copy(doomPreviewResult.fogColor);
+          scene.fog.density = doomPreviewResult.fogDensity;
+        }
+        camLight.position.copy(camera.position);
+        camLight.color.set(c.doomMazePrimaryColor ?? pal.tunnelHex);
       } else if (isPlane) {
         camera.position.set(0, 0, 0);
         camera.lookAt(0, 0, -30);
@@ -3177,6 +3246,7 @@ export function ClipMiniPreview({
       }
       planePreviewSystem.dispose();
       cityPreviewSystem.dispose();
+      doomMazePreviewSystem.dispose();
       cloudPreviewSystem.dispose();
       spikeBallPreviewSystem.dispose();
       retroPreviewSystem.dispose();
@@ -3188,13 +3258,18 @@ export function ClipMiniPreview({
       renderer.dispose();
       host.innerHTML = '';
     };
-  }, [isWebGlEffect]);
+  }, [isWebGlEffect, previewWidth, previewHeight]);
 
   const initialPosHud = resolvePreviewPositionHud(clip);
 
   return (
-    <div className="flex flex-col gap-1 shrink-0">
-      <div className="relative w-[220px] sm:w-[240px] aspect-video rounded-xl overflow-hidden bg-slate-950 border border-cyan-500/35 shadow-lg">
+    <div className={containerClassName ? 'flex flex-col gap-1 shrink-0 w-full' : 'flex flex-col gap-1 shrink-0'}>
+      <div
+        className={
+          containerClassName ??
+          'relative w-[220px] sm:w-[240px] aspect-video rounded-xl overflow-hidden bg-slate-950 border border-cyan-500/35 shadow-lg'
+        }
+      >
         <div ref={hostRef} className="w-full h-full" />
 
         {initialPosHud && (
@@ -3220,8 +3295,8 @@ export function ClipMiniPreview({
           </>
         )}
 
-        <div className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/75 border border-slate-700/70 text-[10px] font-medium text-cyan-200 backdrop-blur-xs">
-          Preview · {Math.round(clip.start)}%–{Math.round(clip.end)}%
+        <div className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/75 border border-slate-700/70 text-[10px] font-medium text-cyan-200">
+          {badgeLabel ?? `Preview · ${Math.round(clip.start)}%–${Math.round(clip.end)}%`}
         </div>
 
         <div className="absolute top-1.5 right-1.5 flex items-center gap-1">

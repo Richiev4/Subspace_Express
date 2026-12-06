@@ -1,10 +1,11 @@
-import { Cpu, Eye, EyeOff, X } from 'lucide-react';
+import { Compass, Cpu, Eye, EyeOff, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from './audio/AudioEngine';
 import { buildAutoTimelineFromStructure } from './audio/audioStructureAnalyzer';
 import { AudioMarkerModal } from './components/AudioMarkerModal';
 import { ControlDock } from './components/ControlDock';
 import { DragDropOverlay } from './components/DragDropOverlay';
+import { MazeDemoModal } from './components/MazeDemoModal';
 import { SubspaceCanvas } from './components/SubspaceCanvas';
 import { VectorBuilderModal } from './components/VectorBuilderModal';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
@@ -186,6 +187,7 @@ export default function App() {
   const [vectorBuilderModelId, setVectorBuilderModelId] = useState<string | undefined>(undefined);
   const [audioMarkers, setAudioMarkers] = useState<AudioCueMarker[]>([]);
   const [markerModalOpen, setMarkerModalOpen] = useState<boolean>(false);
+  const [mazeDemoOpen, setMazeDemoOpen] = useState<boolean>(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(true);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
   const [autoConfigModalOpen, setAutoConfigModalOpen] = useState<boolean>(false);
@@ -743,6 +745,8 @@ export default function App() {
         randomness: autoRandomness,
         trackCount: autoTrackCount,
         allowCompleteGaps: autoAllowCompleteGaps,
+        customMilkdropPresets,
+        customFractalImages,
       },
     );
     setTracks(autoTracks);
@@ -759,6 +763,8 @@ export default function App() {
     autoAllowCompleteGaps,
     autoRandomness,
     autoTrackCount,
+    customFractalImages,
+    customMilkdropPresets,
     customVectorModels,
     gpuProfile.recommendedEffects,
     track.audioSections,
@@ -1732,7 +1738,7 @@ export default function App() {
 
   // Global keyboard shortcuts: H toggles HUD, Space toggles playback, P toggles animation
   useEffect(() => {
-    if (markerModalOpen) return;
+    if (markerModalOpen || mazeDemoOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const tagName = target?.tagName;
@@ -1757,7 +1763,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [audioEngine, markerModalOpen]);
+  }, [audioEngine, markerModalOpen, mazeDemoOpen]);
 
   // Fullscreen drag-and-drop listeners
   useEffect(() => {
@@ -1885,7 +1891,8 @@ export default function App() {
             (animationPaused ||
               (!dockCollapsed && editingClip) ||
               vectorBuilderOpen ||
-              markerModalOpen),
+              markerModalOpen ||
+              mazeDemoOpen),
         )}
         spectrumCanvasRef={spectrumCanvasRef}
         canvasRef={visualizerCanvasRef}
@@ -1903,9 +1910,24 @@ export default function App() {
       >
         {/* Top Bar */}
         <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 pointer-events-auto shrink-0">
-          <h1 className="font-display font-extrabold text-lg sm:text-xl tracking-widest text-white whitespace-nowrap shrink-0">
-            Subspace <span className="text-cyan-300 font-semibold">Express</span>
-          </h1>
+          <div className="flex items-center gap-3 shrink-0">
+            <h1 className="font-display font-extrabold text-lg sm:text-xl tracking-widest text-white whitespace-nowrap shrink-0">
+              Subspace <span className="text-cyan-300 font-semibold">Express</span>
+            </h1>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowWelcome(false);
+                setMazeDemoOpen(true);
+              }}
+              title="Explore the walkable 3D Maze Demo (WASD + interactive effect screens)"
+              className="hud-pill-surface px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-cyan-400/60 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-semibold text-cyan-100 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+            >
+              <Compass className="w-4 h-4 text-cyan-300" aria-hidden="true" />
+              <span>3D Maze Demo</span>
+            </button>
+          </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0">
             {animationPaused && !isRecordingVideo && (
@@ -2044,6 +2066,10 @@ export default function App() {
           spectrumCanvasRef={spectrumCanvasRef}
           onOpenVectorBuilder={handleOpenVectorBuilder}
           onOpenMarkerModal={() => setMarkerModalOpen(true)}
+          onOpenMazeDemo={() => {
+            setShowWelcome(false);
+            setMazeDemoOpen(true);
+          }}
           onToggleCollapse={handleToggleDockCollapse}
           onTogglePlay={handleTogglePlay}
           animationPaused={animationPaused}
@@ -2422,6 +2448,25 @@ export default function App() {
         onTogglePlay={handleTogglePlay}
         onAutoAlign={handleAutoAlignFromMarkerModal}
         onClose={() => setMarkerModalOpen(false)}
+      />
+
+      {/* Walkable 3D Maze Exhibition Demo Mode */}
+      <MazeDemoModal
+        isOpen={mazeDemoOpen}
+        onClose={() => setMazeDemoOpen(false)}
+        audioEngine={audioEngine}
+        trackTitle={track.title}
+        isAudioPlaying={track.isPlaying}
+        hasAudioLoaded={track.sourceType !== null}
+        onTogglePlayAudio={handleTogglePlay}
+        onPlayDemoTrack={handlePlayDemo}
+        defaultTheme={environmentSettings[activeEnvironment].theme}
+        defaultEffects={environmentSettings[activeEnvironment].effects}
+        gpuProfile={gpuProfile}
+        customVectorModels={customVectorModels}
+        customMilkdropPresets={customMilkdropPresets}
+        customFractalImages={customFractalImages}
+        onAddEffectClip={handleAddEffectClip}
       />
 
       {/* Floating Re-enable HUD Button when hidden */}

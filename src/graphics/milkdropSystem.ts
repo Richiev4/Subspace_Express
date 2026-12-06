@@ -138,15 +138,20 @@ export function createMilkdropSystem(
   const group = new THREE.Group();
   group.visible = false;
 
-  const offscreenCanvas = document.createElement('canvas');
+  const createCanvasTexture = (canvas: HTMLCanvasElement): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  };
+
+  let offscreenCanvas = document.createElement('canvas');
   offscreenCanvas.width = isPreview ? 256 : 960;
   offscreenCanvas.height = isPreview ? 144 : 540;
 
-  const canvasTexture = new THREE.CanvasTexture(offscreenCanvas);
-  canvasTexture.colorSpace = THREE.SRGBColorSpace;
-  canvasTexture.minFilter = THREE.LinearFilter;
-  canvasTexture.magFilter = THREE.LinearFilter;
-  canvasTexture.generateMipmaps = false;
+  let canvasTexture = createCanvasTexture(offscreenCanvas);
 
   const planeGeo = new THREE.PlaneGeometry(1, 1);
   const planeMat = new THREE.ShaderMaterial({
@@ -204,19 +209,90 @@ export function createMilkdropSystem(
   scene.add(group);
 
   let visualizer: ButterchurnVisualizer | null = null;
+  let offscreenGl: WebGL2RenderingContext | null = null;
   let ownFallbackAudioCtx: AudioContext | null = null;
   let connectedAnalyser: AudioNode | null = null;
   let webgl2Supported: boolean | null = null;
   let initFailed = false;
+  let contextLost = false;
+  let recoveryAttempts = 0;
+  let consecutiveRenderErrors = 0;
+  let lastExportingState = false;
 
   let currentWidth = offscreenCanvas.width;
   let currentHeight = offscreenCanvas.height;
+  let pendingResizeW = currentWidth;
+  let pendingResizeH = currentHeight;
+  let pendingResizeElapsed = 0;
   let activePresetId = '';
+  let lastPresetIdBeforeReset = '';
   let activePresetName = '';
   let cycleTimer = 0;
   let lastTriggerPulse = 0;
   let activeBlendMode: MilkdropBlendMode = 'opaque';
   let needsFirstFrame = true;
+
+  const handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    contextLost = true;
+  };
+
+  const handleContextRestored = (): void => {
+    contextLost = false;
+    // Force full rebuild so Butterchurn reallocates shaders & FBOs cleanly
+    needsCanvasRebuild = true;
+  };
+
+  let needsCanvasRebuild = false;
+
+  const attachCanvasListeners = (canvas: HTMLCanvasElement): void => {
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+  };
+
+  const detachCanvasListeners = (canvas: HTMLCanvasElement): void => {
+    canvas.removeEventListener('webglcontextlost', handleContextLost);
+    canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+  };
+
+  attachCanvasListeners(offscreenCanvas);
+
+  // Three.js WebGL2 CanvasTexture uses immutable texStorage2D; resizing the source
+  // canvas in-place causes texSubImage2D GL_INVALID_VALUE (freeze) or clipped updates.
+  // Always replace the CanvasTexture whenever offscreenCanvas dimensions or instance change.
+  const rebuildCanvasTexture = (): void => {
+    const oldTex = canvasTexture;
+    canvasTexture = createCanvasTexture(offscreenCanvas);
+    planeMat.uniforms.uMap.value = canvasTexture;
+    oldTex.dispose();
+  };
+
+  const releaseOffscreenContext = (): void => {
+    try {
+      const gl = offscreenGl ?? offscreenCanvas.getContext('webgl2');
+      if (gl && !gl.isContextLost()) {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    } catch {
+      // Ignore context release failures
+    }
+    offscreenGl = null;
+  };
+
+  const replaceOffscreenCanvas = (width: number, height: number): void => {
+    detachCanvasListeners(offscreenCanvas);
+    releaseOffscreenContext();
+    offscreenCanvas = document.createElement('canvas');
+    offscreenCanvas.width = width;
+    offscreenCanvas.height = height;
+    attachCanvasListeners(offscreenCanvas);
+    currentWidth = width;
+    currentHeight = height;
+    pendingResizeW = width;
+    pendingResizeH = height;
+    pendingResizeElapsed = 0;
+    rebuildCanvasTexture();
+  };
 
   const safeLoadPreset = (entry: MilkdropPresetEntry, blendSeconds: number): void => {
     if (!visualizer) return;
@@ -224,6 +300,7 @@ export function createMilkdropSystem(
     try {
       visualizer.loadPreset(entry.data, clampedBlend);
       activePresetId = entry.id;
+      lastPresetIdBeforeReset = entry.id;
       activePresetName = entry.name;
     } catch {
       // Fallback: strip custom translated warp/comp shaders and retry as classic MilkDrop 1
@@ -235,11 +312,41 @@ export function createMilkdropSystem(
         };
         visualizer.loadPreset(safeFallback, clampedBlend);
         activePresetId = entry.id;
+        lastPresetIdBeforeReset = entry.id;
         activePresetName = entry.name;
       } catch {
         // Ignore broken preset cleanly without crashing render loop
       }
     }
+  };
+
+  const destroyVisualizer = (): void => {
+    if (visualizer && connectedAnalyser) {
+      try {
+        visualizer.disconnectAudio(connectedAnalyser);
+      } catch {
+        // Ignore disconnect errors during cleanup
+      }
+    }
+    connectedAnalyser = null;
+    visualizer = null;
+    if (ownFallbackAudioCtx && ownFallbackAudioCtx.state !== 'closed') {
+      void ownFallbackAudioCtx.close();
+    }
+    ownFallbackAudioCtx = null;
+  };
+
+  const scheduleFullRebuild = (targetW: number, targetH: number): void => {
+    if (activePresetId) {
+      lastPresetIdBeforeReset = activePresetId;
+    }
+    destroyVisualizer();
+    replaceOffscreenCanvas(targetW, targetH);
+    activePresetId = '';
+    needsFirstFrame = true;
+    contextLost = false;
+    needsCanvasRebuild = false;
+    consecutiveRenderErrors = 0;
   };
 
   const ensureVisualizer = (
@@ -248,25 +355,34 @@ export function createMilkdropSystem(
     targetH: number,
   ): boolean => {
     if (visualizer) {
-      // Ensure live audio connection if AudioEngine initialized after Butterchurn
-      if (audioEngine) {
-        const analyser = audioEngine.getAnalyserNode();
-        if (analyser && connectedAnalyser !== analyser) {
-          try {
-            if (connectedAnalyser) {
-              visualizer.disconnectAudio(connectedAnalyser);
-            }
-            visualizer.connectAudio(analyser);
-            connectedAnalyser = analyser;
-          } catch {
-            // Context mismatch can happen if fallback AudioContext was created first; rebuild below
-            if (ownFallbackAudioCtx) {
-              destroyVisualizer();
+      const glLost = contextLost || Boolean(offscreenGl && offscreenGl.isContextLost());
+      if (glLost || needsCanvasRebuild) {
+        if (recoveryAttempts >= 4) {
+          return false;
+        }
+        recoveryAttempts += 1;
+        scheduleFullRebuild(targetW, targetH);
+      } else {
+        // Ensure live audio connection if AudioEngine initialized after Butterchurn
+        if (audioEngine) {
+          const analyser = audioEngine.getAnalyserNode();
+          if (analyser && connectedAnalyser !== analyser) {
+            try {
+              if (connectedAnalyser) {
+                visualizer.disconnectAudio(connectedAnalyser);
+              }
+              visualizer.connectAudio(analyser);
+              connectedAnalyser = analyser;
+            } catch {
+              // Context mismatch can happen if fallback AudioContext was created first; rebuild below
+              if (ownFallbackAudioCtx) {
+                scheduleFullRebuild(targetW, targetH);
+              }
             }
           }
         }
+        if (visualizer) return true;
       }
-      if (visualizer) return true;
     }
 
     if (initFailed) return false;
@@ -308,10 +424,17 @@ export function createMilkdropSystem(
       audioCtx = ownFallbackAudioCtx;
     }
 
+    const sizeChanged = offscreenCanvas.width !== targetW || offscreenCanvas.height !== targetH;
     currentWidth = targetW;
     currentHeight = targetH;
-    offscreenCanvas.width = currentWidth;
-    offscreenCanvas.height = currentHeight;
+    pendingResizeW = targetW;
+    pendingResizeH = targetH;
+    pendingResizeElapsed = 0;
+    if (sizeChanged) {
+      offscreenCanvas.width = currentWidth;
+      offscreenCanvas.height = currentHeight;
+      rebuildCanvasTexture();
+    }
 
     try {
       const meshW = isPreview ? 24 : gpuProfile?.tier === 'high' ? 48 : 32;
@@ -324,33 +447,47 @@ export function createMilkdropSystem(
         meshWidth: meshW,
         meshHeight: meshH,
       });
+      offscreenGl = offscreenCanvas.getContext('webgl2');
       if (analyserNode) {
         visualizer.connectAudio(analyserNode);
         connectedAnalyser = analyserNode;
       }
       activePresetId = '';
       needsFirstFrame = true;
+      consecutiveRenderErrors = 0;
       return true;
     } catch {
-      initFailed = true;
+      if (recoveryAttempts === 0 || recoveryAttempts >= 4) {
+        initFailed = true;
+      }
       return false;
     }
   };
 
-  const destroyVisualizer = (): void => {
-    if (visualizer && connectedAnalyser) {
-      try {
-        visualizer.disconnectAudio(connectedAnalyser);
-      } catch {
-        // Ignore disconnect errors during cleanup
+  const applyRendererResize = (targetW: number, targetH: number): void => {
+    if (!visualizer) return;
+    if (targetW === currentWidth && targetH === currentHeight) return;
+
+    offscreenCanvas.width = targetW;
+    offscreenCanvas.height = targetH;
+    try {
+      visualizer.setRendererSize(targetW, targetH, {
+        pixelRatio: 1,
+        textureRatio: 1,
+      });
+      currentWidth = targetW;
+      currentHeight = targetH;
+      pendingResizeW = targetW;
+      pendingResizeH = targetH;
+      pendingResizeElapsed = 0;
+      rebuildCanvasTexture();
+    } catch {
+      // Rebuild cleanly on the next frame if Butterchurn's FBO resize fails
+      if (recoveryAttempts < 4) {
+        recoveryAttempts += 1;
+        scheduleFullRebuild(targetW, targetH);
       }
     }
-    connectedAnalyser = null;
-    visualizer = null;
-    if (ownFallbackAudioCtx && ownFallbackAudioCtx.state !== 'closed') {
-      void ownFallbackAudioCtx.close();
-    }
-    ownFallbackAudioCtx = null;
   };
 
   const update = (ctx: MilkdropUpdateContext): void => {
@@ -373,36 +510,60 @@ export function createMilkdropSystem(
       return;
     }
 
-    const targetRes = getTargetMilkdropResolution(
-      gpuProfile,
-      viewportWidth,
-      viewportHeight,
-      isExporting,
-      isPreview,
-    );
+    const safeDelta = Number.isFinite(delta) && delta >= 0 ? delta : 1 / 60;
+    const validViewport =
+      Number.isFinite(viewportWidth) &&
+      Number.isFinite(viewportHeight) &&
+      viewportWidth >= 16 &&
+      viewportHeight >= 16;
+
+    const targetRes = validViewport
+      ? getTargetMilkdropResolution(
+          gpuProfile,
+          viewportWidth,
+          viewportHeight,
+          isExporting,
+          isPreview,
+        )
+      : { width: currentWidth, height: currentHeight };
 
     if (!ensureVisualizer(audioEngine, targetRes.width, targetRes.height) || !visualizer) {
       group.visible = false;
       return;
     }
 
-    // Resize offscreen Butterchurn renderer when viewport/export resolution changes significantly
-    if (
-      Math.abs(targetRes.width - currentWidth) > 32 ||
-      Math.abs(targetRes.height - currentHeight) > 32
-    ) {
-      currentWidth = targetRes.width;
-      currentHeight = targetRes.height;
-      offscreenCanvas.width = currentWidth;
-      offscreenCanvas.height = currentHeight;
-      try {
-        visualizer.setRendererSize(currentWidth, currentHeight, {
-          pixelRatio: 1,
-          textureRatio: 1,
-        });
-      } catch {
-        // Ignore transient resize errors
+    // Apply export resolution switches immediately; debounce interactive drag-resizes
+    // slightly so Butterchurn FBOs & CanvasTexture aren't thrashed every frame mid-drag.
+    const exportToggled = isExporting !== lastExportingState;
+    lastExportingState = isExporting;
+    const needsResize =
+      Math.abs(targetRes.width - currentWidth) > 16 ||
+      Math.abs(targetRes.height - currentHeight) > 16;
+
+    if (needsResize) {
+      if (isExporting || exportToggled || safeDelta === 0) {
+        applyRendererResize(targetRes.width, targetRes.height);
+      } else {
+        if (targetRes.width !== pendingResizeW || targetRes.height !== pendingResizeH) {
+          pendingResizeW = targetRes.width;
+          pendingResizeH = targetRes.height;
+          pendingResizeElapsed = 0;
+        } else {
+          pendingResizeElapsed += safeDelta;
+          if (pendingResizeElapsed >= 0.12) {
+            applyRendererResize(targetRes.width, targetRes.height);
+          }
+        }
       }
+    } else {
+      pendingResizeW = currentWidth;
+      pendingResizeH = currentHeight;
+      pendingResizeElapsed = 0;
+    }
+
+    if (!visualizer) {
+      group.visible = false;
+      return;
     }
 
     const blendSeconds = params.blendSeconds ?? 2.2;
@@ -415,7 +576,8 @@ export function createMilkdropSystem(
     lastTriggerPulse = triggerPulse;
 
     if (!activePresetId) {
-      const initialPreset = resolveMilkdropPreset(params.presetId, customPresets);
+      const preferredId = params.presetId ?? (lastPresetIdBeforeReset || undefined);
+      const initialPreset = resolveMilkdropPreset(preferredId, customPresets);
       if (initialPreset) {
         safeLoadPreset(initialPreset, 0);
       }
@@ -427,7 +589,7 @@ export function createMilkdropSystem(
       }
       cycleTimer = 0;
     } else if (autoCycle) {
-      cycleTimer += delta;
+      cycleTimer += safeDelta;
       if (cycleTimer >= cycleSeconds || pulseJustFired) {
         cycleTimer = 0;
         const all = getAllMilkdropPresets(customPresets);
@@ -442,15 +604,23 @@ export function createMilkdropSystem(
     // Step Butterchurn WebGL2 render
     const speed = Math.max(0.15, Math.min(3.0, params.speed ?? 1.0));
     const stepTime = reducedMotion
-      ? Math.min(delta, 0.016) * 0.45 * speed
-      : Math.max(0.004, Math.min(0.08, delta)) * speed;
+      ? Math.min(safeDelta, 0.016) * 0.45 * speed
+      : Math.max(0.004, Math.min(0.08, safeDelta)) * speed;
 
     try {
       visualizer.render({ elapsedTime: stepTime });
       canvasTexture.needsUpdate = true;
       needsFirstFrame = false;
+      consecutiveRenderErrors = 0;
+      if (recoveryAttempts > 0) {
+        recoveryAttempts = 0;
+      }
     } catch {
-      // Prevent any WebGL2 shader fault from disrupting main scene loop
+      consecutiveRenderErrors += 1;
+      if (consecutiveRenderErrors >= 3 && recoveryAttempts < 4) {
+        recoveryAttempts += 1;
+        scheduleFullRebuild(targetRes.width, targetRes.height);
+      }
     }
 
     // Position the camera-aligned MilkDrop backdrop/layer plane
@@ -466,7 +636,9 @@ export function createMilkdropSystem(
 
     const perspCam = camera as THREE.PerspectiveCamera;
     const fovRad = THREE.MathUtils.degToRad(perspCam.fov || 70);
-    const camAspect = perspCam.aspect || viewportWidth / Math.max(1, viewportHeight);
+    const camAspect =
+      perspCam.aspect ||
+      (validViewport ? viewportWidth / Math.max(1, viewportHeight) : 16 / 9);
     const frustumH = 2 * Math.tan(fovRad * 0.5) * dist;
     const frustumW = frustumH * camAspect;
 
@@ -500,13 +672,9 @@ export function createMilkdropSystem(
   };
 
   const dispose = (): void => {
+    detachCanvasListeners(offscreenCanvas);
     destroyVisualizer();
-    try {
-      const gl2 = offscreenCanvas.getContext('webgl2');
-      gl2?.getExtension('WEBGL_lose_context')?.loseContext();
-    } catch {
-      // Ignore context release failures
-    }
+    releaseOffscreenContext();
     scene.remove(group);
     planeGeo.dispose();
     planeMat.dispose();

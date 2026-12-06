@@ -79,6 +79,7 @@ interface ControlDockProps {
   spectrumCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   onOpenVectorBuilder: (modelId?: string) => void;
   onOpenMarkerModal: () => void;
+  onOpenMazeDemo?: () => void;
   onToggleCollapse: () => void;
   onTogglePlay: () => void;
   animationPaused: boolean;
@@ -165,6 +166,7 @@ export function ControlDock({
   spectrumCanvasRef,
   onOpenVectorBuilder,
   onOpenMarkerModal,
+  onOpenMazeDemo,
   onToggleCollapse,
   onTogglePlay,
   animationPaused,
@@ -449,6 +451,7 @@ export function ControlDock({
           onDeleteFractalImage={onDeleteFractalImage}
           onOpenVectorBuilder={onOpenVectorBuilder}
           onOpenMarkerModal={onOpenMarkerModal}
+          onOpenMazeDemo={onOpenMazeDemo}
           onSeek={onSeek}
           onUpdateClip={onUpdateEffectClip}
           onResetClip={onResetEffectClip}

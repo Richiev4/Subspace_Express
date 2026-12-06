@@ -473,6 +473,7 @@ export type EffectLayerKey =
   | 'warpPortals'
   | 'plane3d'
   | 'cityFlythrough'
+  | 'doomMaze'
   | 'cloudFlythrough'
   | 'starfield'
   | 'milkyWaySky'
@@ -512,6 +513,7 @@ export const DEFAULT_EFFECT_LAYER_ORDER: EffectLayerKey[] = [
   'plane3d',
   'cloudFlythrough',
   'cityFlythrough',
+  'doomMaze',
   'tunnel',
   'tunnelRings',
   'warpPortals',
@@ -646,6 +648,7 @@ export interface VisualEffectsConfig {
   starfield: boolean;
   plane3d: boolean;
   cityFlythrough: boolean;
+  doomMaze: boolean;
   cloudFlythrough: boolean;
   milkyWaySky: boolean;
   nebulaClouds: boolean;
@@ -999,6 +1002,26 @@ export const NEON_ART_BLEND_MODE_OPTIONS: { id: NeonArtBlendMode; label: string 
 ];
 
 export type CityFlythroughStyle = 'neonCyber' | 'synthwave' | 'chromeMetropolis' | 'wireframeGrid';
+export type DoomMazeStyle = 'techbase' | 'hellstone' | 'cyberlabyrinth' | 'catacomb';
+export const DOOM_MAZE_STYLE_OPTIONS: { id: DoomMazeStyle; label: string }[] = [
+  { id: 'techbase', label: 'Techbase' },
+  { id: 'hellstone', label: 'Hellstone' },
+  { id: 'cyberlabyrinth', label: 'Cyber Lab' },
+  { id: 'catacomb', label: 'Catacomb' },
+];
+export type DoomMazeWallLightMode = 'steady' | 'pulse' | 'strobe' | 'pulseStrobe';
+export const DOOM_MAZE_WALL_LIGHT_MODE_OPTIONS: { id: DoomMazeWallLightMode; label: string }[] = [
+  { id: 'steady', label: 'Steady' },
+  { id: 'pulse', label: 'Pulse' },
+  { id: 'strobe', label: 'Strobe' },
+  { id: 'pulseStrobe', label: 'Pulse+Strobe' },
+];
+export const DOOM_MAZE_WALL_LIGHT_RATE_OPTIONS: { value: number; label: string }[] = [
+  { value: 0.5, label: '½×' },
+  { value: 1, label: '1×' },
+  { value: 2, label: '2×' },
+  { value: 4, label: '4×' },
+];
 export type CityFlightMode = 'avenue' | 'skyline' | 'orbit' | 'dive';
 export type CloudFlightMode = 'gaps' | 'straight';
 export type CityTurnBeats = 0 | 8 | 16 | 32 | 64 | 128 | 'random';
@@ -1755,6 +1778,28 @@ export interface TimelineEffectClip {
   cityReverse?: boolean;
   cityPulseBeats?: CityPulseBeats;
   cityCloudSky?: boolean;
+  doomMazeStyle?: DoomMazeStyle;
+  doomMazeSpeed?: number;
+  doomMazeDoorFreq?: number;
+  doomMazeRoomRatio?: number;
+  doomMazeOutdoorRatio?: number;
+  doomMazeHeadBob?: number;
+  doomMazeHeadBobEnabled?: boolean;
+  doomMazeHeadBobBeatSync?: boolean;
+  doomMazeAudioPulse?: number;
+  doomMazeSeed?: number;
+  doomMazePrimaryColor?: string;
+  doomMazeAccentColor?: string;
+  doomMazeWallScreenFreq?: number;
+  doomMazeWallSpectrum?: boolean;
+  doomMazeWallVu?: boolean;
+  doomMazeWallWaveform?: boolean;
+  doomMazeWallScroller?: boolean;
+  doomMazeWallScrollerText?: string;
+  doomMazeWallLightMode?: DoomMazeWallLightMode;
+  doomMazeWallLightRate?: number;
+  doomMazeWallColorCycle?: boolean;
+  doomMazeWallColorCycleSpeed?: number;
   cloudStorminess?: number;
   cloudSpeed?: number;
   cloudDensity?: number;
@@ -2104,6 +2149,28 @@ export interface EffectLayerRuntimeOverride {
   cityReverse?: boolean;
   cityPulseBeats?: CityPulseBeats;
   cityCloudSky?: boolean;
+  doomMazeStyle?: DoomMazeStyle;
+  doomMazeSpeed?: number;
+  doomMazeDoorFreq?: number;
+  doomMazeRoomRatio?: number;
+  doomMazeOutdoorRatio?: number;
+  doomMazeHeadBob?: number;
+  doomMazeHeadBobEnabled?: boolean;
+  doomMazeHeadBobBeatSync?: boolean;
+  doomMazeAudioPulse?: number;
+  doomMazeSeed?: number;
+  doomMazePrimaryColor?: string;
+  doomMazeAccentColor?: string;
+  doomMazeWallScreenFreq?: number;
+  doomMazeWallSpectrum?: boolean;
+  doomMazeWallVu?: boolean;
+  doomMazeWallWaveform?: boolean;
+  doomMazeWallScroller?: boolean;
+  doomMazeWallScrollerText?: string;
+  doomMazeWallLightMode?: DoomMazeWallLightMode;
+  doomMazeWallLightRate?: number;
+  doomMazeWallColorCycle?: boolean;
+  doomMazeWallColorCycleSpeed?: number;
   cloudStorminess?: number;
   cloudSpeed?: number;
   cloudDensity?: number;
@@ -2460,6 +2527,28 @@ export function hasClipCustomSettings(clip: TimelineEffectClip): boolean {
     clip.cityReverse !== undefined ||
     clip.cityPulseBeats !== undefined ||
     clip.cityCloudSky !== undefined ||
+    clip.doomMazeStyle !== undefined ||
+    clip.doomMazeSpeed !== undefined ||
+    clip.doomMazeDoorFreq !== undefined ||
+    clip.doomMazeRoomRatio !== undefined ||
+    clip.doomMazeOutdoorRatio !== undefined ||
+    clip.doomMazeHeadBob !== undefined ||
+    clip.doomMazeHeadBobEnabled !== undefined ||
+    clip.doomMazeHeadBobBeatSync !== undefined ||
+    clip.doomMazeAudioPulse !== undefined ||
+    clip.doomMazeSeed !== undefined ||
+    clip.doomMazePrimaryColor !== undefined ||
+    clip.doomMazeAccentColor !== undefined ||
+    clip.doomMazeWallScreenFreq !== undefined ||
+    clip.doomMazeWallSpectrum !== undefined ||
+    clip.doomMazeWallVu !== undefined ||
+    clip.doomMazeWallWaveform !== undefined ||
+    clip.doomMazeWallScroller !== undefined ||
+    clip.doomMazeWallScrollerText !== undefined ||
+    clip.doomMazeWallLightMode !== undefined ||
+    clip.doomMazeWallLightRate !== undefined ||
+    clip.doomMazeWallColorCycle !== undefined ||
+    clip.doomMazeWallColorCycleSpeed !== undefined ||
     clip.cloudStorminess !== undefined ||
     clip.cloudSpeed !== undefined ||
     clip.cloudDensity !== undefined ||
@@ -2626,6 +2715,7 @@ export const EFFECT_TRACK_ORDER: EffectLayerKey[] = [
   'warpPortals',
   'plane3d',
   'cityFlythrough',
+  'doomMaze',
   'vectorModels',
   'spikeBall',
   'boingBall',
@@ -2710,6 +2800,17 @@ export const EFFECT_TRACK_META: Record<EffectLayerKey, EffectTrackMeta> = {
     handleClass: 'bg-indigo-300 hover:bg-indigo-200',
     textClass: 'text-indigo-100',
     dotClass: 'bg-indigo-400',
+  },
+  doomMaze: {
+    key: 'doomMaze',
+    label: '3D Maze',
+    shortLabel: '3D Maze',
+    category: 'Geometry',
+    barActiveClass: 'bg-amber-600/30 border border-amber-400/70',
+    barInactiveClass: 'bg-amber-600/12 border border-amber-500/30',
+    handleClass: 'bg-amber-300 hover:bg-amber-200',
+    textClass: 'text-amber-100',
+    dotClass: 'bg-amber-400',
   },
   vectorModels: {
     key: 'vectorModels',
