@@ -1,4 +1,4 @@
-import { Compass, Cpu, Eye, EyeOff, Layers, X } from 'lucide-react';
+import { Compass, Cpu, Eye, EyeOff, Layers, Maximize2, Minimize2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './audio/AudioEngine';
 import { buildAutoTimelineFromStructure } from './audio/audioStructureAnalyzer';
@@ -28,7 +28,6 @@ import {
   getActiveEffectLayers,
   getEnabledClipPostFxKeys,
   resolveActiveEnvironment,
-  VISUAL_STATE_META,
   type AudioCueMarker,
   type CustomFractalImage,
   type CustomMilkdropPreset,
@@ -168,6 +167,11 @@ export default function App() {
   const [volume, setVolume] = useState<number>(0.85);
   const [animationPaused, setAnimationPaused] = useState<boolean>(false);
   const [hudVisible, setHudVisible] = useState<boolean>(true);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(() => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+  });
+  const [immersiveFallback, setImmersiveFallback] = useState<boolean>(false);
   const [showGpuIndicator, setShowGpuIndicator] = useState<boolean>(false);
   const [showActiveEffects, setShowActiveEffects] = useState<boolean>(false);
   const [newlyStartedEffects, setNewlyStartedEffects] = useState<string[]>([]);
@@ -593,6 +597,79 @@ export default function App() {
       window.removeEventListener('resize', handleResize);
     };
   }, [activeExportSize, gpuProfile.isSoftware]);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const active = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+      setIsNativeFullscreen(active);
+      if (active) {
+        setImmersiveFallback(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+    };
+  }, []);
+
+  const isFullscreen = isNativeFullscreen || immersiveFallback;
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const root = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+
+    const activeNative = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+    if (activeNative) {
+      try {
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } catch {
+        // Ignore exit errors
+      }
+      setImmersiveFallback(false);
+      return;
+    }
+
+    if (immersiveFallback) {
+      setImmersiveFallback(false);
+      setHudVisible(true);
+      return;
+    }
+
+    try {
+      if (root.requestFullscreen) {
+        await root.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+        return;
+      }
+      if (root.webkitRequestFullscreen) {
+        await root.webkitRequestFullscreen();
+        return;
+      }
+    } catch {
+      // Native fullscreen blocked or unsupported (e.g. iOS Safari or restricted iframe)
+    }
+
+    setImmersiveFallback(true);
+    if (!mazeDemoOpen) {
+      setHudVisible(false);
+    }
+    try {
+      window.scrollTo(0, 1);
+    } catch {
+      // Ignore scroll errors
+    }
+  }, [immersiveFallback, mazeDemoOpen]);
 
   useEffect(() => {
     return () => {
@@ -2070,16 +2147,6 @@ export default function App() {
     handleImportProject,
   ]);
 
-  const stateMeta =
-    journeyMode === 'starfield'
-      ? {
-          label: 'Starfield Cruise',
-          accentClass: 'text-indigo-300',
-          borderClass: 'border-indigo-400/40',
-          swatchClass: 'bg-indigo-400',
-        }
-      : VISUAL_STATE_META[visualState];
-
   return (
     <main className="relative w-full h-dvh overflow-hidden select-none bg-[#030308]">
       {/* Isolated 3D WebGL Viewport */}
@@ -2184,19 +2251,6 @@ export default function App() {
               </div>
             )}
 
-            <div
-              aria-live="polite"
-              className={`hud-pill-surface px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl flex items-center gap-1.5 sm:gap-2 border ${stateMeta.borderClass} whitespace-nowrap shrink-0`}
-            >
-              <span
-                className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-sm ${stateMeta.swatchClass}`}
-                aria-hidden="true"
-              />
-              <span className={`font-display text-[11px] sm:text-xs font-bold tracking-wider ${stateMeta.accentClass}`}>
-                {stateMeta.label}
-              </span>
-            </div>
-
             <button
               type="button"
               onClick={() => setShowActiveEffects((prev) => !prev)}
@@ -2235,6 +2289,27 @@ export default function App() {
               className="hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
             >
               <Eye className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void handleToggleFullscreen();
+              }}
+              aria-pressed={isFullscreen}
+              title={isFullscreen ? 'Exit Fullscreen (F11 / Esc)' : 'Enter Fullscreen (F11)'}
+              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              className={`hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+                isFullscreen
+                  ? 'text-cyan-300 border border-cyan-400/60'
+                  : 'text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-4 h-4" aria-hidden="true" />
+              )}
             </button>
           </div>
         </header>
@@ -2788,19 +2863,50 @@ export default function App() {
         customMilkdropPresets={customMilkdropPresets}
         customFractalImages={customFractalImages}
         onAddEffectClip={handleAddEffectClip}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={() => {
+          void handleToggleFullscreen();
+        }}
       />
 
-      {/* Floating Re-enable HUD Button when hidden */}
+      {/* Floating Re-enable HUD / Exit Immersive Fullscreen Button when hidden */}
       {!hudVisible && (
-        <button
-          type="button"
-          onClick={() => setHudVisible(true)}
-          title="Show HUD (Shortcut: H)"
-          aria-label="Show HUD"
-          className="fixed top-4 right-4 sm:top-6 sm:right-6 z-30 pointer-events-auto hud-pill-surface min-w-10 min-h-10 p-2.5 rounded-xl text-cyan-300 border border-cyan-500/40 hover:border-cyan-300 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
-        >
-          <EyeOff className="w-4 h-4" aria-hidden="true" />
-        </button>
+        <div className="fixed top-3 right-3 sm:top-6 sm:right-6 z-30 pointer-events-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setHudVisible(true);
+              if (immersiveFallback) {
+                setImmersiveFallback(false);
+              }
+            }}
+            title="Show HUD (Shortcut: H)"
+            aria-label="Show HUD"
+            className="hud-pill-surface min-w-10 min-h-10 p-2.5 rounded-xl text-cyan-300 border border-cyan-500/40 hover:border-cyan-300 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+          >
+            <EyeOff className="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleToggleFullscreen();
+            }}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            className={`hud-pill-surface min-w-10 min-h-10 p-2.5 rounded-xl border transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+              isFullscreen
+                ? 'text-cyan-300 border-cyan-400/60'
+                : 'text-slate-300 border-slate-700/60 hover:text-cyan-200 hover:border-cyan-400/50'
+            }`}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       )}
     </main>
   );

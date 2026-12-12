@@ -7,6 +7,8 @@ import {
   Compass,
   Gamepad2,
   Map as MapIcon,
+  Maximize2,
+  Minimize2,
   Monitor,
   MousePointerClick,
   Pause,
@@ -76,6 +78,8 @@ interface MazeDemoModalProps {
   customMilkdropPresets: CustomMilkdropPreset[];
   customFractalImages: CustomFractalImage[];
   onAddEffectClip: (effectKey: EffectLayerKey) => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 interface VariantControlSpec {
@@ -253,6 +257,8 @@ export function MazeDemoModal({
   customMilkdropPresets,
   customFractalImages,
   onAddEffectClip,
+  isFullscreen = false,
+  onToggleFullscreen,
 }: MazeDemoModalProps) {
   const modalRootRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -981,6 +987,27 @@ export function MazeDemoModal({
             <span className="sm:hidden">Rooms</span>
             <span className="hidden sm:inline">Rooms (M)</span>
           </button>
+
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              aria-pressed={isFullscreen}
+              title={isFullscreen ? 'Exit Fullscreen (F11 / Esc)' : 'Enter Fullscreen (F11)'}
+              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              className={`flex items-center justify-center rounded-xl border px-2.5 py-2 text-xs font-medium transition cursor-pointer ${
+                isFullscreen
+                  ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
+                  : 'bg-slate-950/90 hover:bg-slate-900 border-slate-700/80 text-slate-200 hover:border-cyan-400/50'
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+              )}
+            </button>
+          )}
 
           <button
             type="button"
