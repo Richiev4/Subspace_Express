@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, MoveHorizontal, Plus, Scissors, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Eye, EyeOff, MoveHorizontal, Plus, Scissors, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_EFFECT_SENSITIVITY,
@@ -608,6 +608,7 @@ export function WaveformProgress({
   const laneMenuRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragDidMoveRef = useRef<boolean>(false);
+  const [compactMobileHeaders, setCompactMobileHeaders] = useState(false);
 
   const minimapRef = useRef<HTMLDivElement | null>(null);
   const minimapDragRef = useRef<{
@@ -1574,9 +1575,13 @@ export function WaveformProgress({
   return (
     <div className="relative w-full rounded-xl bg-slate-950/80 border border-slate-700/60 px-2 py-1.5 select-none">
       {/* NLE Multi-Track Grid: Track Header Column + Shared Time-Aligned Track Lanes */}
-      <div className="flex items-stretch gap-2">
+      <div className="flex items-stretch gap-1.5 sm:gap-2">
         {hasTracks && (
-          <div className="w-40 sm:w-48 shrink-0 flex flex-col gap-1">
+          <div
+            className={`${
+              compactMobileHeaders ? 'w-12' : 'w-28'
+            } sm:w-48 shrink-0 flex flex-col gap-1 transition-[width] duration-150`}
+          >
             {/* NLE Track Headers */}
             <div
               ref={headersScrollRef}
@@ -1585,7 +1590,7 @@ export function WaveformProgress({
                   fxLanesScrollRef.current.scrollTop = e.currentTarget.scrollTop;
                 }
               }}
-              className="flex flex-col gap-1 max-h-36 overflow-y-auto pr-0.5"
+              className="flex flex-col gap-1 max-h-40 sm:max-h-36 overflow-y-auto pr-0.5"
             >
               {tracks.map((nleTrack, idx) => {
                 const isMuted = Boolean(nleTrack.muted);
@@ -1604,7 +1609,7 @@ export function WaveformProgress({
                     key={nleTrack.id}
                     onClick={(e) => onSelectTrackLane(nleTrack.id, e.shiftKey)}
                     title="Click to select track · Shift+click to select multiple tracks"
-                    className={`h-6 px-1.5 rounded border flex items-center justify-between gap-1.5 text-[10px] transition cursor-pointer ${
+                    className={`h-8 sm:h-6 px-1.5 rounded border flex items-center justify-between gap-1 sm:gap-1.5 text-[10px] transition cursor-pointer ${
                       isMuted
                         ? isSelected
                           ? 'bg-slate-900/80 border-cyan-400/50 text-slate-400'
@@ -1614,7 +1619,7 @@ export function WaveformProgress({
                           : 'bg-slate-900/85 border-slate-700/70 text-slate-200 hover:border-slate-600'
                     }`}
                   >
-                    <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <span className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
                       <span
                         className={`w-1.5 h-1.5 rounded-sm shrink-0 ${
                           isMuted
@@ -1647,9 +1652,13 @@ export function WaveformProgress({
                       onChange={(e) =>
                         onTrackSensitivityChange(nleTrack.id, parseFloat(e.target.value))
                       }
-                      className="subspace-range w-11 sm:w-13 shrink-0 focus-visible:outline-2 focus-visible:outline-cyan-300"
+                      className="hidden sm:block subspace-range w-13 shrink-0 focus-visible:outline-2 focus-visible:outline-cyan-300"
                     />
-                    <span className="flex items-center gap-0.5 shrink-0">
+                    <span
+                      className={`${
+                        compactMobileHeaders ? 'hidden sm:flex' : 'flex'
+                      } items-center gap-0.5 shrink-0`}
+                    >
                       {onMoveTrack && tracks.length > 1 && (
                         <>
                           <button
@@ -1669,7 +1678,7 @@ export function WaveformProgress({
                                 ? `Move ${selectedTrackSet.size} selected tracks up together`
                                 : 'Move track up (higher priority / render on top)'
                             }
-                            className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-cyan-200 hover:bg-slate-800 disabled:opacity-25 disabled:pointer-events-none cursor-pointer transition"
+                            className="hidden sm:flex w-4 h-4 rounded items-center justify-center text-slate-400 hover:text-cyan-200 hover:bg-slate-800 disabled:opacity-25 disabled:pointer-events-none cursor-pointer transition"
                           >
                             <ChevronUp className="w-2.5 h-2.5" aria-hidden="true" />
                           </button>
@@ -1690,7 +1699,7 @@ export function WaveformProgress({
                                 ? `Move ${selectedTrackSet.size} selected tracks down together`
                                 : 'Move track down (render behind)'
                             }
-                            className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-cyan-200 hover:bg-slate-800 disabled:opacity-25 disabled:pointer-events-none cursor-pointer transition"
+                            className="hidden sm:flex w-4 h-4 rounded items-center justify-center text-slate-400 hover:text-cyan-200 hover:bg-slate-800 disabled:opacity-25 disabled:pointer-events-none cursor-pointer transition"
                           >
                             <ChevronDown className="w-2.5 h-2.5" aria-hidden="true" />
                           </button>
@@ -1704,16 +1713,16 @@ export function WaveformProgress({
                         }}
                         aria-label={isMuted ? `Unmute ${nleTrack.name}` : `Mute ${nleTrack.name}`}
                         title={isMuted ? 'Unmute track' : 'Mute track'}
-                        className={`w-4 h-4 rounded flex items-center justify-center cursor-pointer transition ${
+                        className={`w-5 h-5 sm:w-4 sm:h-4 rounded flex items-center justify-center cursor-pointer transition ${
                           isMuted
                             ? 'text-amber-300 bg-amber-500/15 hover:bg-amber-500/25'
                             : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800'
                         }`}
                       >
                         {isMuted ? (
-                          <VolumeX className="w-2.5 h-2.5" aria-hidden="true" />
+                          <VolumeX className="w-3 h-3 sm:w-2.5 sm:h-2.5" aria-hidden="true" />
                         ) : (
-                          <Volume2 className="w-2.5 h-2.5" aria-hidden="true" />
+                          <Volume2 className="w-3 h-3 sm:w-2.5 sm:h-2.5" aria-hidden="true" />
                         )}
                       </button>
                       <button
@@ -1724,9 +1733,9 @@ export function WaveformProgress({
                         }}
                         aria-label={`Remove ${nleTrack.name}`}
                         title="Remove track"
-                        className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-rose-200 hover:bg-rose-500/20 cursor-pointer transition"
+                        className="w-5 h-5 sm:w-4 sm:h-4 rounded flex items-center justify-center text-slate-400 hover:text-rose-200 hover:bg-rose-500/20 cursor-pointer transition"
                       >
-                        <X className="w-2.5 h-2.5" aria-hidden="true" />
+                        <X className="w-3 h-3 sm:w-2.5 sm:h-2.5" aria-hidden="true" />
                       </button>
                     </span>
                   </div>
@@ -1734,23 +1743,40 @@ export function WaveformProgress({
               })}
             </div>
 
-            {/* Audio Track Header + Quick Add Track */}
-            <div className="h-11 px-1.5 rounded bg-slate-900/50 border border-slate-800/70 flex items-center justify-between text-[10px] font-medium text-slate-400">
-              <span>A1 · Audio</span>
-              <button
-                type="button"
-                onClick={onAddTrack}
-                title="Add another effect track for overlapping effects"
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-cyan-500/20 border border-slate-700/70 hover:border-cyan-400/50 text-[10px] font-semibold text-slate-200 hover:text-cyan-200 transition cursor-pointer"
-              >
-                <Plus className="w-2.5 h-2.5" aria-hidden="true" />
-                <span>Track</span>
-              </button>
+            {/* Audio Track Header + Quick Add Track + Mobile Width Toggle */}
+            <div className="h-11 px-1 sm:px-1.5 rounded bg-slate-900/50 border border-slate-800/70 flex items-center justify-between gap-1 text-[10px] font-medium text-slate-400">
+              <span className={`${compactMobileHeaders ? 'hidden sm:inline' : 'truncate'}`}>
+                A1 · Audio
+              </span>
+              <div className="flex items-center gap-1 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setCompactMobileHeaders((prev) => !prev)}
+                  title={compactMobileHeaders ? 'Expand track headers' : 'Compact track headers for more timeline room'}
+                  aria-label={compactMobileHeaders ? 'Expand track headers' : 'Compact track headers'}
+                  className="sm:hidden w-5 h-5 rounded bg-slate-800/90 border border-slate-700/70 text-slate-300 flex items-center justify-center cursor-pointer"
+                >
+                  {compactMobileHeaders ? (
+                    <ChevronRight className="w-3 h-3" aria-hidden="true" />
+                  ) : (
+                    <ChevronLeft className="w-3 h-3" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onAddTrack}
+                  title="Add another effect track for overlapping effects"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-cyan-500/20 border border-slate-700/70 hover:border-cyan-400/50 text-[10px] font-semibold text-slate-200 hover:text-cyan-200 transition cursor-pointer"
+                >
+                  <Plus className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span className={compactMobileHeaders ? 'hidden sm:inline' : ''}>Track</span>
+                </button>
+              </div>
             </div>
 
             {/* Minimap Row Label */}
-            <div className="h-4 px-1.5 flex items-center justify-between text-[9px] font-mono-tabular text-slate-500">
-              <span>Overview</span>
+            <div className="h-4 px-1 sm:px-1.5 flex items-center justify-between text-[9px] font-mono-tabular text-slate-500">
+              <span className={compactMobileHeaders ? 'hidden sm:inline' : ''}>Overview</span>
               <button
                 type="button"
                 disabled={zoom <= 1 || !onZoomChange}
@@ -1894,7 +1920,7 @@ export function WaveformProgress({
                       headersEl.scrollTop += e.deltaY;
                     }
                   }}
-                  className="flex flex-col gap-1 max-h-36 overflow-y-hidden"
+                  className="flex flex-col gap-1 max-h-40 sm:max-h-36 overflow-y-hidden"
                 >
               {tracks.map((nleTrack) => {
                 const isTrackMuted = Boolean(nleTrack.muted);
@@ -1929,13 +1955,14 @@ export function WaveformProgress({
                       );
                     }}
                     title={`Click empty space on ${nleTrack.name} to add an effect clip`}
-                    className={`relative w-full h-6 rounded bg-slate-900/75 border touch-none cursor-crosshair transition ${
+                    className={`relative w-full h-8 sm:h-6 rounded bg-slate-900/75 border touch-none cursor-crosshair transition ${
                       isSelected ? 'border-cyan-500/40' : 'border-slate-800/80'
                     }`}
                   >
                     {laneClips.length === 0 && (
-                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[10px] text-slate-500/80">
-                        Click anywhere on {nleTrack.name} to add an effect clip
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[10px] text-slate-500/80 px-2 truncate">
+                        <span className="sm:hidden">Tap {nleTrack.name} to add FX</span>
+                        <span className="hidden sm:inline">Click anywhere on {nleTrack.name} to add an effect clip</span>
                       </span>
                     )}
 
@@ -2097,12 +2124,12 @@ export function WaveformProgress({
                             onPointerUp={handleEffectClipPointerUp(clip.id)}
                             onPointerCancel={handleEffectClipPointerUp(clip.id)}
                             title="Trim clip start"
-                            className={`absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize z-20 ${meta.handleClass}`}
+                            className={`absolute left-0 top-0 bottom-0 w-3 sm:w-1.5 touch-none cursor-ew-resize z-20 ${meta.handleClass}`}
                           />
 
                           {/* Viewport-Pinned Clip Label & Controls */}
                           <div
-                            className="pointer-events-none absolute inset-y-0 flex items-center justify-between gap-1 px-1.5 overflow-hidden z-15"
+                            className="pointer-events-none absolute inset-y-0 flex items-center justify-between gap-1 px-2 sm:px-1.5 overflow-hidden z-15"
                             style={{
                               left: `${stickyLeftInsetPx}px`,
                               right: `${stickyRightInsetPx}px`,
@@ -2119,7 +2146,7 @@ export function WaveformProgress({
                                   }}
                                   aria-label={`Edit ${meta.shortLabel} clip settings (${Math.round(clip.start)}% to ${Math.round(clip.end)}%)`}
                                   title={`Edit ${meta.shortLabel} clip settings${hasCustomClipSettings ? ' (customized)' : ''}`}
-                                  className={`pointer-events-auto relative shrink-0 w-3.5 h-3.5 rounded flex items-center justify-center transition cursor-pointer z-30 focus-visible:outline-2 focus-visible:outline-cyan-300 ${
+                                  className={`pointer-events-auto relative shrink-0 w-5 h-5 sm:w-3.5 sm:h-3.5 rounded flex items-center justify-center transition cursor-pointer z-30 focus-visible:outline-2 focus-visible:outline-cyan-300 ${
                                     isClipEditing
                                       ? 'bg-cyan-400 text-slate-950'
                                       : hasCustomClipSettings
@@ -2127,7 +2154,7 @@ export function WaveformProgress({
                                         : 'bg-slate-950/75 text-slate-200 hover:bg-slate-800 hover:text-cyan-200'
                                   }`}
                                 >
-                                  <SlidersHorizontal className="w-2.5 h-2.5" aria-hidden="true" />
+                                  <SlidersHorizontal className="w-3 h-3 sm:w-2.5 sm:h-2.5" aria-hidden="true" />
                                 </button>
                               )}
 
@@ -2165,10 +2192,10 @@ export function WaveformProgress({
                               )}
                             </div>
 
-                            {((isClipHovered && visibleWidthPct >= 9) ||
+                            {(((isClipHovered || isClipSelected || isClipEditing) && visibleWidthPct >= 9) ||
                               (isClipMuted && visibleWidthPct >= 6)) && (
                               <div className="pointer-events-auto flex items-center gap-0.5 shrink-0 z-30">
-                                {isClipHovered &&
+                                {(isClipHovered || isClipSelected || isClipEditing) &&
                                   visibleWidthPct >= 9 &&
                                   onSpanClipFullTrack &&
                                   !(clip.start <= 0 && clip.end >= 100) && (
@@ -2181,12 +2208,12 @@ export function WaveformProgress({
                                       }}
                                       title="Span clip to full track length (0%–100%)"
                                       aria-label={`Span ${meta.shortLabel} clip to full track length`}
-                                      className="w-3.5 h-3.5 rounded bg-slate-950/80 hover:bg-cyan-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
+                                      className="w-5 h-5 sm:w-3.5 sm:h-3.5 rounded bg-slate-950/80 hover:bg-cyan-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
                                     >
-                                      <MoveHorizontal className="w-2 h-2" aria-hidden="true" />
+                                      <MoveHorizontal className="w-2.5 h-2.5 sm:w-2 sm:h-2" aria-hidden="true" />
                                     </button>
                                   )}
-                                {isClipHovered && visibleWidthPct >= 9 && onDuplicateClip && (
+                                {(isClipHovered || isClipSelected || isClipEditing) && visibleWidthPct >= 9 && onDuplicateClip && (
                                   <button
                                     type="button"
                                     onPointerDown={(e) => e.stopPropagation()}
@@ -2196,12 +2223,12 @@ export function WaveformProgress({
                                     }}
                                     title={`Duplicate ${meta.shortLabel} clip`}
                                     aria-label={`Duplicate ${meta.shortLabel} clip`}
-                                    className="w-3.5 h-3.5 rounded bg-slate-950/80 hover:bg-cyan-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
+                                    className="w-5 h-5 sm:w-3.5 sm:h-3.5 rounded bg-slate-950/80 hover:bg-cyan-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
                                   >
-                                    <Copy className="w-2 h-2" aria-hidden="true" />
+                                    <Copy className="w-2.5 h-2.5 sm:w-2 sm:h-2" aria-hidden="true" />
                                   </button>
                                 )}
-                                {isClipHovered && visibleWidthPct >= 9 && canSplit && (
+                                {(isClipHovered || isClipSelected || isClipEditing) && visibleWidthPct >= 9 && canSplit && (
                                   <button
                                     type="button"
                                     onPointerDown={(e) => e.stopPropagation()}
@@ -2213,9 +2240,9 @@ export function WaveformProgress({
                                     }}
                                     title="Split clip at playhead"
                                     aria-label={`Split ${meta.shortLabel} clip`}
-                                    className="w-3.5 h-3.5 rounded bg-slate-950/80 hover:bg-cyan-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
+                                    className="w-5 h-5 sm:w-3.5 sm:h-3.5 rounded bg-slate-950/80 hover:bg-cyan-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
                                   >
-                                    <Scissors className="w-2 h-2" aria-hidden="true" />
+                                    <Scissors className="w-2.5 h-2.5 sm:w-2 sm:h-2" aria-hidden="true" />
                                   </button>
                                 )}
                                 <button
@@ -2242,19 +2269,19 @@ export function WaveformProgress({
                                       : `Disable ${meta.shortLabel} clip`
                                   }
                                   aria-pressed={isClipMuted}
-                                  className={`w-3.5 h-3.5 rounded flex items-center justify-center cursor-pointer transition ${
+                                  className={`w-5 h-5 sm:w-3.5 sm:h-3.5 rounded flex items-center justify-center cursor-pointer transition ${
                                     isClipMuted
                                       ? 'bg-amber-500/85 hover:bg-amber-400 text-slate-950'
                                       : 'bg-slate-950/80 hover:bg-amber-500/80 text-slate-200'
                                   }`}
                                 >
                                   {isClipMuted ? (
-                                    <EyeOff className="w-2 h-2" aria-hidden="true" />
+                                    <EyeOff className="w-2.5 h-2.5 sm:w-2 sm:h-2" aria-hidden="true" />
                                   ) : (
-                                    <Eye className="w-2 h-2" aria-hidden="true" />
+                                    <Eye className="w-2.5 h-2.5 sm:w-2 sm:h-2" aria-hidden="true" />
                                   )}
                                 </button>
-                                {isClipHovered && visibleWidthPct >= 9 && (
+                                {(isClipHovered || isClipSelected || isClipEditing) && visibleWidthPct >= 9 && (
                                   <button
                                     type="button"
                                     onPointerDown={(e) => e.stopPropagation()}
@@ -2266,9 +2293,9 @@ export function WaveformProgress({
                                     }}
                                     title={`Remove ${meta.shortLabel} clip`}
                                     aria-label={`Remove ${meta.shortLabel} clip`}
-                                    className="w-3.5 h-3.5 rounded bg-slate-950/80 hover:bg-rose-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
+                                    className="w-5 h-5 sm:w-3.5 sm:h-3.5 rounded bg-slate-950/80 hover:bg-rose-500/80 text-slate-200 flex items-center justify-center cursor-pointer"
                                   >
-                                    <X className="w-2 h-2" aria-hidden="true" />
+                                    <X className="w-2.5 h-2.5 sm:w-2 sm:h-2" aria-hidden="true" />
                                   </button>
                                 )}
                               </div>
@@ -2282,7 +2309,7 @@ export function WaveformProgress({
                             onPointerUp={handleEffectClipPointerUp(clip.id)}
                             onPointerCancel={handleEffectClipPointerUp(clip.id)}
                             title="Trim clip end"
-                            className={`absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize z-20 ${meta.handleClass}`}
+                            className={`absolute right-0 top-0 bottom-0 w-3 sm:w-1.5 touch-none cursor-ew-resize z-20 ${meta.handleClass}`}
                           />
                         </div>
                       );

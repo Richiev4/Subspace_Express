@@ -2081,7 +2081,7 @@ export default function App() {
       : VISUAL_STATE_META[visualState];
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden select-none bg-[#030308]">
+    <main className="relative w-full h-dvh overflow-hidden select-none bg-[#030308]">
       {/* Isolated 3D WebGL Viewport */}
       <SubspaceCanvas
         audioEngine={audioEngine}
@@ -2115,14 +2115,14 @@ export default function App() {
 
       {/* Main HUD Overlay */}
       <div
-        className={`fixed inset-0 z-20 pointer-events-none flex flex-col justify-between gap-2 p-3 sm:p-6 overflow-hidden transition-opacity duration-200 ${
+        className={`fixed inset-0 z-20 pointer-events-none flex flex-col justify-between gap-1.5 sm:gap-2 p-2 sm:p-6 overflow-hidden transition-opacity duration-200 ${
           hudVisible ? 'opacity-100' : 'opacity-0'
         }`}
       >
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 pointer-events-auto shrink-0">
-          <div className="flex items-center gap-3 shrink-0">
-            <h1 className="font-display font-extrabold text-lg sm:text-xl tracking-widest text-white whitespace-nowrap shrink-0">
+        <header className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-4 pointer-events-auto shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <h1 className="font-display font-extrabold text-base sm:text-xl tracking-wider sm:tracking-widest text-white whitespace-nowrap shrink-0">
               Subspace <span className="text-cyan-300 font-semibold">Express</span>
             </h1>
 
@@ -2133,14 +2133,15 @@ export default function App() {
                 setMazeDemoOpen(true);
               }}
               title="Explore the walkable 3D Maze Demo (WASD + interactive effect screens)"
-              className="hud-pill-surface px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-cyan-400/60 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-semibold text-cyan-100 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+              className="hud-pill-surface px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-cyan-400/60 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-semibold text-cyan-100 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
             >
-              <Compass className="w-4 h-4 text-cyan-300" aria-hidden="true" />
-              <span>3D Maze Demo</span>
+              <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" aria-hidden="true" />
+              <span className="sm:hidden">Maze</span>
+              <span className="hidden sm:inline">3D Maze Demo</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-3 min-w-0">
             {animationPaused && !isRecordingVideo && (
               <button
                 type="button"
@@ -2185,13 +2186,13 @@ export default function App() {
 
             <div
               aria-live="polite"
-              className={`hud-pill-surface px-3.5 py-2 rounded-xl flex items-center gap-2 border ${stateMeta.borderClass} whitespace-nowrap shrink-0`}
+              className={`hud-pill-surface px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl flex items-center gap-1.5 sm:gap-2 border ${stateMeta.borderClass} whitespace-nowrap shrink-0`}
             >
               <span
-                className={`w-2.5 h-2.5 rounded-sm ${stateMeta.swatchClass}`}
+                className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-sm ${stateMeta.swatchClass}`}
                 aria-hidden="true"
               />
-              <span className={`font-display text-xs font-bold tracking-wider ${stateMeta.accentClass}`}>
+              <span className={`font-display text-[11px] sm:text-xs font-bold tracking-wider ${stateMeta.accentClass}`}>
                 {stateMeta.label}
               </span>
             </div>
@@ -2202,7 +2203,7 @@ export default function App() {
               aria-pressed={showActiveEffects}
               title={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
               aria-label={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
-              className={`hud-pill-surface min-w-10 min-h-10 p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+              className={`hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
                 showActiveEffects
                   ? 'text-cyan-300 border border-cyan-400/60'
                   : 'text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
@@ -2217,7 +2218,7 @@ export default function App() {
               aria-pressed={showGpuIndicator}
               title={showGpuIndicator ? 'Hide GPU Indicator' : 'Show GPU Indicator'}
               aria-label={showGpuIndicator ? 'Hide GPU Indicator' : 'Show GPU Indicator'}
-              className={`hud-pill-surface min-w-10 min-h-10 p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+              className={`hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
                 showGpuIndicator
                   ? 'text-cyan-300 border border-cyan-400/60'
                   : 'text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
@@ -2231,7 +2232,7 @@ export default function App() {
               onClick={() => setHudVisible(false)}
               title="Hide HUD (Shortcut: H)"
               aria-label="Hide HUD"
-              className="hud-pill-surface min-w-10 min-h-10 p-2.5 rounded-xl text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+              className="hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
             >
               <Eye className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -2243,7 +2244,7 @@ export default function App() {
           <div
             aria-live="polite"
             aria-label="Currently running effects"
-            className="pointer-events-auto self-end w-fit min-w-[170px] max-w-[260px] max-h-[45vh] overflow-y-auto hud-pill-surface rounded-xl border border-slate-700/60 p-2 flex flex-col gap-1 shrink-0"
+            className="pointer-events-auto self-end w-fit min-w-[170px] max-w-[calc(100vw-1rem)] sm:max-w-[260px] max-h-[30dvh] sm:max-h-[45vh] overflow-y-auto hud-pill-surface rounded-xl border border-slate-700/60 p-2 flex flex-col gap-1 shrink-0"
           >
             {runningEffects.length === 0 ? (
               <div className="px-1.5 py-0.5 text-[11px] font-medium text-slate-400">

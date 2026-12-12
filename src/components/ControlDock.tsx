@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   Save,
+  SlidersHorizontal,
   Square,
   Trash2,
   Video,
@@ -219,6 +220,7 @@ export function ControlDock({
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const layerMenuRef = useRef<HTMLDivElement | null>(null);
   const layerButtonRef = useRef<HTMLButtonElement | null>(null);
   const layerMenuPopupRef = useRef<HTMLDivElement | null>(null);
@@ -345,10 +347,10 @@ export function ControlDock({
         setExportMenuOpen(false);
       }
     };
-    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('pointerdown', handlePointerDown as EventListener);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('pointerdown', handlePointerDown as EventListener);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [layerMenuOpen, projectMenuOpen]);
@@ -433,7 +435,7 @@ export function ControlDock({
   };
 
   return (
-    <div className="pointer-events-auto w-full mx-auto flex flex-col items-center min-h-0 max-h-[calc(100dvh-5rem)]">
+    <div className="pointer-events-auto w-full mx-auto flex flex-col items-center min-h-0 max-h-[calc(100dvh-4.25rem)] sm:max-h-[calc(100dvh-5rem)]">
       {!isCollapsed && !isMinimized && editingClip && (
         <TimelineClipEditor
           audioEngine={audioEngine}
@@ -512,10 +514,10 @@ export function ControlDock({
         <div
           className={`w-full hud-surface rounded-2xl overflow-y-auto ${
             isMinimized
-              ? 'px-3.5 py-2 shrink-0 max-h-[36dvh]'
+              ? 'px-3 sm:px-3.5 py-2 shrink-0 max-h-[38dvh]'
               : editingClip
-                ? 'p-3 sm:p-5 shrink-0 max-h-[42dvh] sm:max-h-[46dvh]'
-                : 'p-3 sm:p-5 min-h-0 max-h-[calc(100dvh-8.5rem)]'
+                ? 'p-2.5 sm:p-5 shrink-0 max-h-[42dvh] sm:max-h-[46dvh]'
+                : 'p-2.5 sm:p-5 min-h-0 max-h-[calc(100dvh-7.5rem)] sm:max-h-[calc(100dvh-8.5rem)]'
           }`}
         >
           {isMinimized && (
@@ -539,26 +541,31 @@ export function ControlDock({
           {/* Waveform Timeline & Track Info */}
           {!isMinimized && (
             <div className="mb-3">
-            <div className="flex flex-wrap justify-between items-center gap-2 text-xs mb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="truncate font-semibold text-white max-w-[180px] sm:max-w-xs">
+            <div className="flex flex-wrap justify-between items-center gap-1.5 sm:gap-2 text-xs mb-2">
+              <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 w-full sm:w-auto">
+                <span className="truncate font-semibold text-white max-w-[170px] sm:max-w-xs">
                   {track.title}
                 </span>
 
-                {track.isAnalyzingWaveform && (
-                  <span className="text-[11px] font-mono-tabular text-cyan-300/75 whitespace-nowrap shrink-0">
-                    Analyzing waveform…
+                <div className="flex items-center gap-2 shrink-0">
+                  {track.isAnalyzingWaveform && (
+                    <span className="text-[11px] font-mono-tabular text-cyan-300/75 whitespace-nowrap shrink-0">
+                      Analyzing…
+                    </span>
+                  )}
+                  <span className="sm:hidden font-mono-tabular text-[11px] text-cyan-300/90 whitespace-nowrap">
+                    {formatTime(track.currentTime)} / {formatTime(track.duration)}
                   </span>
-                )}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto justify-between sm:justify-end">
                 {/* Add New NLE Track */}
                 <button
                   type="button"
                   onClick={onAddTrack}
                   title="Add a new NLE track for overlapping effects"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-400/50 text-[11px] font-semibold text-slate-200 hover:text-cyan-200 transition cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-cyan-300"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700/70 hover:border-cyan-400/50 text-[11px] font-semibold text-slate-200 hover:text-cyan-200 transition cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-cyan-300"
                 >
                   <Plus className="w-3 h-3" aria-hidden="true" />
                   <span>Track</span>
@@ -573,7 +580,7 @@ export function ControlDock({
                     aria-expanded={layerMenuOpen}
                     aria-haspopup="menu"
                     title="Add an effect clip to the active NLE track"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-[11px] font-semibold text-emerald-200 transition cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-300"
+                    className="inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-[11px] font-semibold text-emerald-200 transition cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-300"
                   >
                     <Layers className="w-3 h-3" aria-hidden="true" />
                     <span>+ Effect</span>
@@ -599,6 +606,26 @@ export function ControlDock({
                   )}
                 </div>
 
+                {/* Mobile Tools Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen((prev) => !prev)}
+                  aria-expanded={mobileToolsOpen}
+                  className={`sm:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                    mobileToolsOpen
+                      ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
+                      : 'bg-slate-900/90 border-slate-700/70 text-slate-300'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+                  <span>Tools</span>
+                </button>
+
+                <div
+                  className={`${
+                    mobileToolsOpen ? 'flex' : 'hidden'
+                  } sm:contents flex-wrap items-center gap-1.5 w-full sm:w-auto pt-1 sm:pt-0`}
+                >
                 {/* 3D Vector Builder Button */}
                 <button
                   type="button"
@@ -787,6 +814,7 @@ export function ControlDock({
                   >
                     {timelineZoom % 1 === 0 ? `${timelineZoom}x` : `${timelineZoom.toFixed(1)}x`}
                   </button>
+                </div>
                 </div>
 
                 <div ref={projectMenuRef} className="relative">
@@ -1061,7 +1089,7 @@ export function ControlDock({
                   </div>
                 )}
 
-                <div className="font-mono-tabular text-cyan-300/90 whitespace-nowrap">
+                <div className="hidden sm:block font-mono-tabular text-cyan-300/90 whitespace-nowrap">
                   {track.isLiveLoop ? (
                     <span>
                       Live · 138 BPM · {formatTime(track.currentTime)} / {formatTime(track.duration)}
@@ -1114,8 +1142,8 @@ export function ControlDock({
           )}
 
           {/* Primary Transport, Spectrum, Sensitivity & Upload */}
-          <div className={`flex flex-wrap items-center justify-between gap-2.5 ${isMinimized ? '' : 'pt-1'}`}>
-            <div className="flex items-center gap-2">
+          <div className={`flex flex-wrap items-center justify-between gap-2 ${isMinimized ? '' : 'pt-1'}`}>
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={onTogglePlay}
@@ -1157,7 +1185,7 @@ export function ControlDock({
                 <span>{animationPaused ? 'Anim Paused' : 'Anim'}</span>
               </button>
 
-              <label className="flex items-center gap-2 bg-slate-900/80 px-3 py-2 rounded-xl border border-slate-700/60 min-h-10">
+              <label className="flex items-center gap-1.5 sm:gap-2 bg-slate-900/80 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-700/60 min-h-10">
                 <Volume2 className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
                 <span className="sr-only">Volume</span>
                 <input
@@ -1173,11 +1201,11 @@ export function ControlDock({
               </label>
 
               {isMinimized && (
-                <div className="hidden sm:flex flex-col min-w-0 pl-1">
-                  <span className="truncate text-xs font-semibold text-white max-w-[160px] md:max-w-[200px]">
+                <div className="flex flex-col min-w-0 pl-1">
+                  <span className="truncate text-[11px] sm:text-xs font-semibold text-white max-w-[100px] sm:max-w-[160px] md:max-w-[200px]">
                     {track.title}
                   </span>
-                  <span className="text-[11px] font-mono-tabular text-cyan-300/85 whitespace-nowrap">
+                  <span className="text-[10px] sm:text-[11px] font-mono-tabular text-cyan-300/85 whitespace-nowrap">
                     {formatTime(track.currentTime)} / {formatTime(track.duration)}
                   </span>
                 </div>
@@ -1194,7 +1222,7 @@ export function ControlDock({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <label
                 className="flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/80 px-3 py-2 rounded-xl border border-slate-700/60 min-h-10"
                 title={`Audio reactivity sensitivity for ${activeEnvLabel} · Double-click slider to reset`}

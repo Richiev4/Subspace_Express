@@ -223,6 +223,9 @@ export function VectorBuilderModal({
     id: string;
   } | null>(null);
   const [renamingValue, setRenamingValue] = useState('');
+  const [mobileStudioTab, setMobileStudioTab] = useState<
+    'parts' | 'viewport' | 'inspector'
+  >('viewport');
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef(draft);
@@ -1440,10 +1443,10 @@ export function VectorBuilderModal({
       aria-label="3D Vector Model Builder"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-2 sm:p-4 overflow-y-auto"
     >
-      <div className="w-full max-w-[1260px] h-[94dvh] sm:h-[90dvh] max-h-[820px] rounded-2xl bg-slate-950 border border-cyan-500/40 shadow-2xl flex flex-col overflow-hidden text-slate-100">
+      <div className="w-full max-w-[1260px] h-[96dvh] sm:h-[90dvh] max-h-[820px] rounded-2xl bg-slate-950 border border-cyan-500/40 shadow-2xl flex flex-col overflow-hidden text-slate-100">
         {/* Top Bar */}
-        <header className="shrink-0 max-h-[34dvh] overflow-y-auto lg:max-h-none lg:overflow-visible flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-900/95">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+        <header className="shrink-0 max-h-[26dvh] sm:max-h-[34dvh] overflow-y-auto lg:max-h-none lg:overflow-visible flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 border-b border-slate-800 bg-slate-900/95">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 min-w-0">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-lime-400 shrink-0" />
               <h2 className="text-sm font-bold text-white tracking-wide whitespace-nowrap">
@@ -1458,7 +1461,7 @@ export function VectorBuilderModal({
                 const chosen = allModels.find((m) => m.id === e.target.value);
                 if (chosen) loadModelIntoEditor(chosen);
               }}
-              className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-cyan-200 focus-visible:outline-2 focus-visible:outline-cyan-400"
+              className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-cyan-200 max-w-[165px] sm:max-w-none focus-visible:outline-2 focus-visible:outline-cyan-400"
             >
               <optgroup label="Built-in Presets">
                 {BUILTIN_VECTOR_MODELS.map((m) => (
@@ -1492,7 +1495,7 @@ export function VectorBuilderModal({
                   'model-name',
                 )
               }
-              className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white w-44 focus-visible:outline-2 focus-visible:outline-cyan-400"
+              className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white w-32 sm:w-44 focus-visible:outline-2 focus-visible:outline-cyan-400"
               placeholder="Model name"
             />
 
@@ -1613,10 +1616,49 @@ export function VectorBuilderModal({
           </div>
         </header>
 
+        {/* Mobile / Tablet Studio Tab Bar */}
+        <div
+          role="tablist"
+          aria-label="3D Vector Builder panels"
+          className="lg:hidden shrink-0 grid grid-cols-3 gap-1 p-1.5 border-b border-slate-800 bg-slate-900/90"
+        >
+          {(
+            [
+              { id: 'viewport', label: '3D View' },
+              { id: 'parts', label: `Parts (${draft.parts.length})` },
+              { id: 'inspector', label: 'Inspector' },
+            ] as const
+          ).map((tab) => {
+            const active = mobileStudioTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setMobileStudioTab(tab.id)}
+                className={`py-2 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? 'bg-cyan-500/25 border border-cyan-400/55 text-cyan-100'
+                    : 'bg-slate-950/70 border border-slate-800 text-slate-300'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Main 3-Column Studio Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[260px_1fr_290px]">
+        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[260px_1fr_290px] overflow-hidden">
           {/* Left: Primitive Palette & Parts Hierarchy */}
-          <aside className="border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-900/75 flex flex-col lg:min-h-0 lg:overflow-hidden">
+          <aside
+            className={`${
+              mobileStudioTab === 'parts'
+                ? 'flex flex-1 min-h-0 overflow-y-auto'
+                : 'hidden lg:flex'
+            } border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-900/75 flex-col lg:min-h-0 lg:overflow-hidden`}
+          >
             <div className="p-3 border-b border-slate-800">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
                 Add 3D Primitive
@@ -1655,7 +1697,7 @@ export function VectorBuilderModal({
               </button>
             </div>
 
-            <div className="max-h-56 lg:max-h-none lg:flex-1 overflow-y-auto p-2 flex flex-col gap-1.5">
+            <div className="flex-1 lg:max-h-none overflow-y-auto p-2 flex flex-col gap-1.5">
               {/* Groups */}
               {(draft.groups ?? []).map((grp) => {
                 const groupParts = draft.parts.filter((p) => p.groupId === grp.id);
@@ -1808,8 +1850,14 @@ export function VectorBuilderModal({
           </aside>
 
           {/* Center: 3D Interactive Studio Canvas */}
-          <div className="relative bg-[#060914] h-[42vh] min-h-[260px] lg:h-auto lg:min-h-[300px]">
-            <div ref={viewportRef} className="w-full h-full" />
+          <div
+            className={`${
+              mobileStudioTab === 'viewport'
+                ? 'flex flex-1 min-h-[240px]'
+                : 'hidden lg:block'
+            } relative bg-[#060914] lg:h-auto lg:min-h-[300px]`}
+          >
+            <div ref={viewportRef} className="w-full h-full touch-none" />
 
             {/* Top Overlays: Gizmo + Camera Projection Toolbars */}
             <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-start justify-between gap-1.5">
@@ -1951,7 +1999,13 @@ export function VectorBuilderModal({
           </div>
 
           {/* Right: Part / Group Inspector */}
-          <aside className="border-t lg:border-t-0 lg:border-l border-slate-800 bg-slate-900/75 p-3 lg:overflow-y-auto flex flex-col gap-3">
+          <aside
+            className={`${
+              mobileStudioTab === 'inspector'
+                ? 'flex flex-1 min-h-0 overflow-y-auto'
+                : 'hidden lg:flex'
+            } border-t lg:border-t-0 lg:border-l border-slate-800 bg-slate-900/75 p-3 lg:overflow-y-auto flex-col gap-3`}
+          >
             {selectedPart ? (
               <>
                 <div className="flex items-center justify-between gap-2">

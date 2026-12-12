@@ -574,7 +574,7 @@ export function TimelineClipEditor({
     return (
       <section
         aria-label={`Edit ${meta.label} clip settings`}
-        className="w-full mb-2 hud-surface rounded-2xl p-3 sm:p-4 text-slate-100 flex flex-col flex-1 min-h-0 max-h-[46dvh] sm:max-h-[50dvh] overflow-hidden"
+        className="fixed inset-x-2 top-12 bottom-2 z-40 sm:static sm:inset-auto sm:z-auto w-auto sm:w-full sm:mb-2 hud-surface rounded-2xl p-3 sm:p-4 text-slate-100 flex flex-col flex-1 min-h-0 sm:max-h-[50dvh] overflow-hidden"
       >
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-700/50">
           <div className="flex items-center gap-2 min-w-0">
@@ -596,7 +596,7 @@ export function TimelineClipEditor({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => onUpdateClip(editingClip.id, { muted: !isMuted })}

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ChevronUp,
   Compass,
+  Gamepad2,
   Map as MapIcon,
   Monitor,
   MousePointerClick,
@@ -271,6 +272,11 @@ export function MazeDemoModal({
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [pointerLocked, setPointerLocked] = useState<boolean>(false);
   const [addedFeedbackKey, setAddedFeedbackKey] = useState<EffectLayerKey | null>(null);
+  const [touchControlsVisible, setTouchControlsVisible] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
+  });
+  const [touchSprint, setTouchSprint] = useState<boolean>(false);
 
   // Interactive terminal preview state
   const [previewTheme, setPreviewTheme] = useState<ThemeId>(defaultTheme);
@@ -345,7 +351,22 @@ export function MazeDemoModal({
     [activeTerminalRoom, effectRooms, openRoomTerminal],
   );
 
-  // Sync theme when modal opens
+  // Sync theme when modal opens and watch viewport/coarse-pointer changes dynamically
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const coarseMq = window.matchMedia('(pointer: coarse)');
+    const syncTouchMode = () => {
+      setTouchControlsVisible(coarseMq.matches || window.innerWidth < 768);
+    };
+    syncTouchMode();
+    coarseMq.addEventListener?.('change', syncTouchMode);
+    window.addEventListener('resize', syncTouchMode);
+    return () => {
+      coarseMq.removeEventListener?.('change', syncTouchMode);
+      window.removeEventListener('resize', syncTouchMode);
+    };
+  }, []);
+
   useEffect(() => {
     if (isOpen) {
       setPreviewTheme(defaultTheme);
@@ -353,6 +374,7 @@ export function MazeDemoModal({
       setActiveTerminalRoom(null);
       setDirectoryOpen(false);
       setPointerLocked(false);
+      setTouchSprint(false);
     }
   }, [isOpen, defaultTheme]);
 
@@ -376,6 +398,7 @@ export function MazeDemoModal({
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.outline = 'none';
+    renderer.domElement.style.touchAction = 'none';
     renderer.domElement.tabIndex = 0;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
@@ -896,28 +919,30 @@ export function MazeDemoModal({
       )}
 
       {/* Top Minimal HUD Bar */}
-      <header className="pointer-events-none fixed top-0 inset-x-0 z-20 flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4">
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-xl bg-slate-950/90 border border-cyan-500/35 px-3.5 py-2 shadow-lg">
+      <header className="pointer-events-none fixed top-0 inset-x-0 z-20 flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-4">
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 rounded-xl bg-slate-950/90 border border-cyan-500/35 px-2.5 sm:px-3.5 py-1.5 sm:py-2 shadow-lg max-w-[58vw] sm:max-w-none min-w-0">
           <Compass className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-          <div className="leading-tight">
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-cyan-300">
+          <div className="leading-tight min-w-0">
+            <div className="text-[10px] font-semibold uppercase tracking-wider sm:tracking-widest text-cyan-300 truncate">
               {currentRoom
                 ? `Room ${String(currentRoom.index).padStart(2, '0')} · ${currentRoom.category}`
                 : 'Passage Transit'}
-              {' · '}
-              {playerLevel > 0 ? `Level +${playerLevel}` : playerLevel < 0 ? `Level ${playerLevel}` : 'Ground Level'}
-              {isOutdoorZone ? ' · Outdoor' : ''}
+              <span className="hidden sm:inline">
+                {' · '}
+                {playerLevel > 0 ? `Level +${playerLevel}` : playerLevel < 0 ? `Level ${playerLevel}` : 'Ground Level'}
+                {isOutdoorZone ? ' · Outdoor' : ''}
+              </span>
             </div>
-            <div className="text-xs sm:text-sm font-bold text-white">
+            <div className="text-xs sm:text-sm font-bold text-white truncate">
               {currentRoom ? currentRoom.label : zoneLabel}
             </div>
           </div>
-          <span className="ml-2 pl-2.5 border-l border-slate-700/80 text-[11px] font-mono-tabular text-slate-300">
+          <span className="hidden sm:inline ml-2 pl-2.5 border-l border-slate-700/80 text-[11px] font-mono-tabular text-slate-300 shrink-0">
             {Math.max(0, visitedCount - 1)}/{effectRooms.length} FX
           </span>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={hasAudioLoaded ? onTogglePlayAudio : onPlayDemoTrack}
@@ -928,7 +953,7 @@ export function MazeDemoModal({
                   : 'Play audio'
                 : 'Start Demo Synth Audio'
             }
-            className="flex items-center gap-1.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-cyan-400/50 px-3 py-2 text-xs font-medium text-slate-200 transition cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-cyan-400/50 px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-200 transition cursor-pointer"
           >
             {isAudioPlaying ? (
               <Pause className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
@@ -946,42 +971,189 @@ export function MazeDemoModal({
               if (document.pointerLockElement) document.exitPointerLock?.();
               setDirectoryOpen((prev) => !prev);
             }}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+            className={`flex items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-2 text-xs font-medium transition cursor-pointer ${
               directoryOpen
                 ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
                 : 'bg-slate-950/90 hover:bg-slate-900 border-slate-700/80 text-slate-200'
             }`}
           >
             <MapIcon className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
-            <span>Rooms (M)</span>
+            <span className="sm:hidden">Rooms</span>
+            <span className="hidden sm:inline">Rooms (M)</span>
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            className="flex items-center gap-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-100 transition cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 px-2.5 sm:px-3 py-2 text-xs font-semibold text-rose-100 transition cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Exit Demo</span>
+            <span className="sm:hidden">Exit</span>
+            <span className="hidden sm:inline">Exit Demo</span>
           </button>
         </div>
       </header>
 
       {/* Proximity Interactive Screen Prompt */}
       {targetScreenRoom && !activeTerminalRoom && !directoryOpen && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-20">
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-20 max-w-[92vw] ${
+            touchControlsVisible ? 'bottom-44 sm:bottom-24' : 'bottom-24'
+          }`}
+        >
           <button
             type="button"
             onClick={() => openRoomTerminal(targetScreenRoom)}
-            className="flex items-center gap-2.5 rounded-xl bg-slate-950/95 hover:bg-slate-900 border border-cyan-400/75 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-2xl cursor-pointer transition"
+            className="flex items-center gap-2 rounded-xl bg-slate-950/95 hover:bg-slate-900 border border-cyan-400/75 px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-semibold text-white shadow-2xl cursor-pointer transition"
           >
             <Monitor className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span>
-              Press <kbd className="px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-mono text-xs mx-0.5">E</kbd> or Click to preview{' '}
+            <span className="truncate">
+              <span className="sm:hidden">Tap to preview </span>
+              <span className="hidden sm:inline">
+                Press <kbd className="px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-mono text-xs mx-0.5">E</kbd> or Click to preview{' '}
+              </span>
               <span className="text-cyan-300">{targetScreenRoom.label}</span>
             </span>
           </button>
         </div>
+      )}
+
+      {/* Virtual Touch Movement & Turn Pads (Mobile / Touchscreens) */}
+      {touchControlsVisible && !activeTerminalRoom && !directoryOpen && (
+        <>
+          <div className="fixed bottom-16 left-3 z-20 flex flex-col items-center gap-1.5 touch-none select-none">
+            <button
+              type="button"
+              aria-label="Move forward"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                inputRef.current.forward = true;
+              }}
+              onPointerUp={() => {
+                inputRef.current.forward = false;
+              }}
+              onPointerCancel={() => {
+                inputRef.current.forward = false;
+              }}
+              className="w-12 h-11 rounded-xl bg-slate-950/85 active:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 flex items-center justify-center touch-none shadow-lg"
+            >
+              <ChevronUp className="w-6 h-6" aria-hidden="true" />
+            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Strafe left"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  inputRef.current.left = true;
+                }}
+                onPointerUp={() => {
+                  inputRef.current.left = false;
+                }}
+                onPointerCancel={() => {
+                  inputRef.current.left = false;
+                }}
+                className="w-12 h-11 rounded-xl bg-slate-950/85 active:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 flex items-center justify-center touch-none shadow-lg"
+              >
+                <ChevronLeft className="w-6 h-6" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Move backward"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  inputRef.current.backward = true;
+                }}
+                onPointerUp={() => {
+                  inputRef.current.backward = false;
+                }}
+                onPointerCancel={() => {
+                  inputRef.current.backward = false;
+                }}
+                className="w-12 h-11 rounded-xl bg-slate-950/85 active:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 flex items-center justify-center touch-none shadow-lg"
+              >
+                <ChevronDown className="w-6 h-6" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Strafe right"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  inputRef.current.right = true;
+                }}
+                onPointerUp={() => {
+                  inputRef.current.right = false;
+                }}
+                onPointerCancel={() => {
+                  inputRef.current.right = false;
+                }}
+                className="w-12 h-11 rounded-xl bg-slate-950/85 active:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 flex items-center justify-center touch-none shadow-lg"
+              >
+                <ChevronRight className="w-6 h-6" aria-hidden="true" />
+              </button>
+            </div>
+            <button
+              type="button"
+              aria-pressed={touchSprint}
+              onClick={() => {
+                setTouchSprint((prev) => {
+                  const next = !prev;
+                  inputRef.current.sprint = next;
+                  return next;
+                });
+              }}
+              className={`px-3 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+                touchSprint
+                  ? 'bg-cyan-500/30 border-cyan-400/70 text-cyan-100'
+                  : 'bg-slate-950/85 border-slate-700/80 text-slate-300'
+              }`}
+            >
+              {touchSprint ? 'Sprint: ON' : 'Sprint'}
+            </button>
+          </div>
+
+          <div className="fixed bottom-16 right-3 z-20 flex flex-col items-end gap-1.5 touch-none select-none">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Turn camera left"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  inputRef.current.turnLeft = true;
+                }}
+                onPointerUp={() => {
+                  inputRef.current.turnLeft = false;
+                }}
+                onPointerCancel={() => {
+                  inputRef.current.turnLeft = false;
+                }}
+                className="w-12 h-11 rounded-xl bg-slate-950/85 active:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 flex items-center justify-center touch-none shadow-lg"
+              >
+                <ChevronLeft className="w-6 h-6" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Turn camera right"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  inputRef.current.turnRight = true;
+                }}
+                onPointerUp={() => {
+                  inputRef.current.turnRight = false;
+                }}
+                onPointerCancel={() => {
+                  inputRef.current.turnRight = false;
+                }}
+                className="w-12 h-11 rounded-xl bg-slate-950/85 active:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 flex items-center justify-center touch-none shadow-lg"
+              >
+                <ChevronRight className="w-6 h-6" aria-hidden="true" />
+              </button>
+            </div>
+            <span className="px-2 py-0.5 rounded bg-slate-950/80 border border-slate-800 text-[10px] text-slate-400">
+              Drag screen to look
+            </span>
+          </div>
+        </>
       )}
 
       {/* Corner 2D Maze Minimap */}
@@ -1000,7 +1172,7 @@ export function MazeDemoModal({
 
       {/* Collapsible Bottom Control Dock */}
       {!activeTerminalRoom && (
-        <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[94vw]">
+        <div className="fixed bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[94vw]">
           <button
             type="button"
             onClick={() => setDockCollapsed((prev) => !prev)}
@@ -1018,26 +1190,26 @@ export function MazeDemoModal({
           </button>
 
           {!dockCollapsed && (
-            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 rounded-xl bg-slate-950/92 border border-slate-700/80 px-3.5 py-2 text-[11px] text-slate-300 shadow-2xl">
-              <span className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-3 rounded-xl bg-slate-950/92 border border-slate-700/80 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] text-slate-300 shadow-2xl">
+              <span className="hidden md:flex items-center gap-1">
                 <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-200 font-mono text-[10px]">
                   WASD
                 </kbd>
                 Move
               </span>
-              <span className="flex items-center gap-1">
+              <span className="hidden md:flex items-center gap-1">
                 <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-200 font-mono text-[10px]">
                   Shift
                 </kbd>
                 Sprint
               </span>
-              <span className="flex items-center gap-1">
+              <span className="hidden md:flex items-center gap-1">
                 <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-200 font-mono text-[10px]">
                   Mouse / ←→
                 </kbd>
                 Look
               </span>
-              <span className="flex items-center gap-1">
+              <span className="hidden md:flex items-center gap-1">
                 <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-200 font-mono text-[10px]">
                   E / Click
                 </kbd>
@@ -1046,8 +1218,21 @@ export function MazeDemoModal({
 
               <button
                 type="button"
-                onClick={handleRequestPointerLock}
+                onClick={() => setTouchControlsVisible((prev) => !prev)}
                 className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+                  touchControlsVisible
+                    ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
+                    : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                }`}
+              >
+                <Gamepad2 className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                <span>Touch Pad</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRequestPointerLock}
+                className={`hidden md:flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
                   pointerLocked
                     ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
                     : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'

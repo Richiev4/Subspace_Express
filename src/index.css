@@ -6,9 +6,12 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
     background-color: #030308;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
@@ -105,6 +108,31 @@ input[type='range'].subspace-range::-moz-range-thumb {
     scrollbar-width: thin;
     scrollbar-color: rgba(34, 211, 238, 0.42) rgba(8, 12, 24, 0.75);
   }
+}
+
+@media (pointer: coarse) {
+  input[type='range'].subspace-range {
+    height: 8px;
+  }
+
+  input[type='range'].subspace-range::-webkit-slider-thumb {
+    height: 20px;
+    width: 20px;
+  }
+
+  input[type='range'].subspace-range::-moz-range-thumb {
+    height: 20px;
+    width: 20px;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

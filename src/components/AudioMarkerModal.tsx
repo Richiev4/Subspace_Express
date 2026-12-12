@@ -739,8 +739,8 @@ export function AudioMarkerModal({
     >
       <div className="hud-surface w-full max-w-6xl max-h-[94dvh] sm:max-h-[92dvh] rounded-2xl border border-amber-400/35 shadow-2xl flex flex-col overflow-hidden text-slate-100">
         {/* Header */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-700/60 bg-slate-950/60">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-700/60 bg-slate-950/60">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center text-amber-300 shrink-0">
               <Flag className="w-4 h-4" aria-hidden="true" />
             </div>
@@ -759,7 +759,7 @@ export function AudioMarkerModal({
               <p className="text-[11px] text-slate-400 truncate">
                 {track.title}
                 {track.detectedBpm ? ` · ~${track.detectedBpm} BPM` : track.isLiveLoop ? ' · 138 BPM' : ''}
-                {' · '}Place cue points and click Auto-Align to sync effect changes
+                <span className="hidden sm:inline">{' · '}Place cue points and click Auto-Align to sync effect changes</span>
               </p>
             </div>
           </div>
@@ -769,10 +769,11 @@ export function AudioMarkerModal({
               type="button"
               disabled={isDisabled}
               onClick={onAutoAlign}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/60 text-xs font-semibold text-cyan-100 transition cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/60 text-xs font-semibold text-cyan-100 transition cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Auto-Align Effects</span>
+              <span className="sm:hidden">Auto-Align</span>
+              <span className="hidden sm:inline">Auto-Align Effects</span>
             </button>
             <button
               type="button"
@@ -788,7 +789,7 @@ export function AudioMarkerModal({
         {/* Scrollable Body (keeps header & footer pinned on short screens) */}
         <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
         {/* Transport & Tool Bar */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-slate-900/50 text-xs">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2 sm:py-2.5 border-b border-slate-800/80 bg-slate-900/50 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -837,7 +838,7 @@ export function AudioMarkerModal({
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Mark Playhead</span>
-              <kbd className="px-1 py-0.2 rounded bg-amber-950/70 border border-amber-400/35 text-[10px] font-mono-tabular text-amber-200">
+              <kbd className="hidden sm:inline px-1 py-0.2 rounded bg-amber-950/70 border border-amber-400/35 text-[10px] font-mono-tabular text-amber-200">
                 M
               </kbd>
             </button>
@@ -1111,7 +1112,7 @@ export function AudioMarkerModal({
                               deleteMarker(marker.id);
                             }}
                             title={`#${idx + 1} ${marker.label || meta.label} · ${formatTimeDetailed(markerTime)} (Drag to move · Right-click to delete)`}
-                            className={`mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-mono-tabular font-bold leading-none whitespace-nowrap cursor-ew-resize transition shadow-md ${
+                            className={`mt-0.5 inline-flex items-center gap-1 px-2 py-1 sm:px-1.5 sm:py-0.5 rounded-md border text-[10px] font-mono-tabular font-bold leading-none whitespace-nowrap touch-none cursor-ew-resize transition shadow-md ${
                               isSelected
                                 ? 'bg-amber-400 text-slate-950 border-white ring-2 ring-amber-300/60'
                                 : `${meta.badgeClass} bg-slate-950/95 hover:brightness-125`
@@ -1175,7 +1176,7 @@ export function AudioMarkerModal({
                   onPointerMove={handleMinimapPointerMove}
                   onPointerUp={handleMinimapPointerUp}
                   onPointerCancel={handleMinimapPointerUp}
-                  className={`absolute top-0 bottom-0 rounded border z-20 ${
+                  className={`absolute top-0 bottom-0 rounded border z-20 touch-none ${
                     zoom > 1
                       ? 'bg-cyan-400/20 border-cyan-400/70 cursor-grab active:cursor-grabbing'
                       : 'bg-slate-700/20 border-slate-600/50 cursor-default'
