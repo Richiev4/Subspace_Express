@@ -574,6 +574,8 @@ export interface VectorModelPart {
   torusTube?: number;
   tubeRadius?: number;
   tubePoints?: [number, number, number][];
+  tubePointScales?: number[];
+  tubePointRotations?: [number, number, number][];
   faceTextures?: Record<number, string>;
   faceTextureMirrors?: Record<number, FaceTextureMirrorMode>;
   faceColors?: Record<number, string>;

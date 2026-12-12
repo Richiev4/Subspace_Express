@@ -233,6 +233,12 @@ export function ControlDock({
     ready: boolean;
   }>({ left: 8, top: 8, maxHeight: 420, ready: false });
 
+  useEffect(() => {
+    if (editingClip?.id && !isCollapsed) {
+      setIsMinimized(false);
+    }
+  }, [editingClip?.id, isCollapsed]);
+
   const handleToggleMinimize = () => {
     setLayerMenuOpen(false);
     setProjectMenuOpen(false);

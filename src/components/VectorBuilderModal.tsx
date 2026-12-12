@@ -11,6 +11,7 @@ import {
   ImagePlus,
   Layers,
   Move,
+  Pencil,
   Plane,
   Plus,
   RotateCcw,
@@ -31,6 +32,7 @@ import { TransformControls, type TransformControlsMode } from 'three/examples/js
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   buildCompositeVectorModel,
+  buildPartGeometry,
   BUILTIN_VECTOR_MODELS,
   cloneVectorModel,
   createDefaultVectorPart,
@@ -206,6 +208,7 @@ export function VectorBuilderModal({
     () => draft.parts[0]?.id ?? null,
   );
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [selectedTubePointIndex, setSelectedTubePointIndex] = useState<number | null>(null);
   const [checkedPartIds, setCheckedPartIds] = useState<string[]>([]);
   const [gizmoMode, setGizmoMode] = useState<TransformControlsMode>('translate');
   const [snapEnabled, setSnapEnabled] = useState(false);
@@ -215,6 +218,11 @@ export function VectorBuilderModal({
     useState<OrthoViewPreset | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
+  const [renamingTarget, setRenamingTarget] = useState<{
+    kind: 'part' | 'group';
+    id: string;
+  } | null>(null);
+  const [renamingValue, setRenamingValue] = useState('');
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef(draft);
@@ -223,6 +231,10 @@ export function VectorBuilderModal({
   selectedPartIdRef.current = selectedPartId;
   const selectedGroupIdRef = useRef(selectedGroupId);
   selectedGroupIdRef.current = selectedGroupId;
+  const selectedTubePointIndexRef = useRef<number | null>(selectedTubePointIndex);
+  selectedTubePointIndexRef.current = selectedTubePointIndex;
+  const gizmoModeRef = useRef<TransformControlsMode>(gizmoMode);
+  gizmoModeRef.current = gizmoMode;
   const undoStackRef = useRef<HistorySnapshot[]>(undoStack);
   undoStackRef.current = undoStack;
   const lastHistoryMetaRef = useRef<{ key: string; time: number } | null>(null);
@@ -279,6 +291,7 @@ export function VectorBuilderModal({
         setSelectedPartId(cloned.parts[0]?.id ?? null);
         setSelectedGroupId(null);
         setCheckedPartIds([]);
+        setRenamingTarget(null);
         clearUndoHistory();
       }
     }
@@ -323,6 +336,15 @@ export function VectorBuilderModal({
     setDraft(previous.draft);
     setSelectedPartId(previous.selectedPartId);
     setSelectedGroupId(previous.selectedGroupId);
+    setSelectedTubePointIndex((prevIdx) => {
+      if (prevIdx === null || !previous.selectedPartId) return null;
+      const restoredPart = previous.draft.parts.find(
+        (p) => p.id === previous.selectedPartId,
+      );
+      if (!restoredPart || restoredPart.shape !== 'tube') return null;
+      const ptsLen = (restoredPart.tubePoints ?? DEFAULT_TUBE_POINTS).length;
+      return prevIdx < ptsLen ? prevIdx : null;
+    });
     setCheckedPartIds((prev) =>
       prev.filter((id) => previous.draft.parts.some((p) => p.id === id)),
     );
@@ -337,7 +359,9 @@ export function VectorBuilderModal({
     setDraft(cloned);
     setSelectedPartId(cloned.parts[0]?.id ?? null);
     setSelectedGroupId(null);
+    setSelectedTubePointIndex(null);
     setCheckedPartIds([]);
+    setRenamingTarget(null);
     clearUndoHistory();
   };
 
@@ -395,6 +419,10 @@ export function VectorBuilderModal({
       rotation: [...src.rotation] as [number, number, number],
       scale: [...src.scale] as [number, number, number],
       tubePoints: src.tubePoints?.map((pt) => [...pt] as [number, number, number]),
+      tubePointScales: src.tubePointScales ? [...src.tubePointScales] : undefined,
+      tubePointRotations: src.tubePointRotations?.map(
+        (r) => [...r] as [number, number, number],
+      ),
       faceTextures: src.faceTextures ? { ...src.faceTextures } : undefined,
       faceTextureMirrors: src.faceTextureMirrors ? { ...src.faceTextureMirrors } : undefined,
       faceColors: src.faceColors ? { ...src.faceColors } : undefined,
@@ -418,6 +446,10 @@ export function VectorBuilderModal({
       rotation: [src.rotation[0], round1(-src.rotation[1]), round1(-src.rotation[2])],
       scale: [...src.scale] as [number, number, number],
       tubePoints: src.tubePoints?.map((pt) => [-pt[0], pt[1], pt[2]] as [number, number, number]),
+      tubePointScales: src.tubePointScales ? [...src.tubePointScales] : undefined,
+      tubePointRotations: src.tubePointRotations?.map(
+        (r) => [r[0], round1(-r[1]), round1(-r[2])] as [number, number, number],
+      ),
       faceTextures: src.faceTextures ? { ...src.faceTextures } : undefined,
       faceTextureMirrors: src.faceTextureMirrors ? { ...src.faceTextureMirrors } : undefined,
       faceColors: src.faceColors ? { ...src.faceColors } : undefined,
@@ -518,6 +550,48 @@ export function VectorBuilderModal({
       true,
       coalesceKey ? `group:${selectedGroupId}:${coalesceKey}` : undefined,
     );
+  };
+
+  const beginInlineRename = (
+    kind: 'part' | 'group',
+    id: string,
+    currentName: string,
+  ) => {
+    setRenamingTarget({ kind, id });
+    setRenamingValue(currentName);
+  };
+
+  const cancelInlineRename = () => {
+    setRenamingTarget(null);
+    setRenamingValue('');
+  };
+
+  const commitInlineRename = () => {
+    if (!renamingTarget) return;
+    const trimmed = renamingValue.trim();
+    const { kind, id } = renamingTarget;
+    setRenamingTarget(null);
+    if (!trimmed) return;
+
+    if (kind === 'part') {
+      const existing = draftRef.current.parts.find((p) => p.id === id);
+      if (!existing || existing.name === trimmed) return;
+      commitDraftUpdate((prev) => ({
+        ...prev,
+        parts: prev.parts.map((p) =>
+          p.id === id ? { ...p, name: trimmed } : p,
+        ),
+      }));
+    } else {
+      const existing = (draftRef.current.groups ?? []).find((g) => g.id === id);
+      if (!existing || existing.name === trimmed) return;
+      commitDraftUpdate((prev) => ({
+        ...prev,
+        groups: (prev.groups ?? []).map((g) =>
+          g.id === id ? { ...g, name: trimmed } : g,
+        ),
+      }));
+    }
   };
 
   // Studio Three.js Viewport
@@ -699,12 +773,133 @@ export function VectorBuilderModal({
     const modelHolder = new THREE.Group();
     scene.add(modelHolder);
     let currentHandle: BuiltVectorModelHandle | null = null;
+    let tubeHelperGroup: THREE.Group | null = null;
+    let tubePointHandles: THREE.Mesh[] = [];
+    let tubeControlLine: THREE.Line | null = null;
+    let tubeHelperGeometries: THREE.BufferGeometry[] = [];
+    let tubeHelperMaterials: THREE.Material[] = [];
+    let liveDragTempGeos: THREE.BufferGeometry[] = [];
+
+    const disposeLiveDragTempGeos = () => {
+      for (const g of liveDragTempGeos) {
+        g.dispose();
+      }
+      liveDragTempGeos = [];
+    };
+
+    const disposeTubeHelpers = () => {
+      if (tubeHelperGroup && tubeHelperGroup.parent) {
+        tubeHelperGroup.parent.remove(tubeHelperGroup);
+      }
+      tubeHelperGroup = null;
+      tubePointHandles = [];
+      tubeControlLine = null;
+      for (const g of tubeHelperGeometries) g.dispose();
+      for (const m of tubeHelperMaterials) m.dispose();
+      tubeHelperGeometries = [];
+      tubeHelperMaterials = [];
+    };
+
+    const buildTubePointHelpers = () => {
+      if (!currentHandle || !selectedPartIdRef.current) return;
+      const selPart = draftRef.current.parts.find(
+        (p) => p.id === selectedPartIdRef.current,
+      );
+      if (!selPart || selPart.shape !== 'tube') return;
+      const partHolder = currentHandle.partObjects.get(selPart.id);
+      if (!partHolder) return;
+
+      const pts =
+        selPart.tubePoints && selPart.tubePoints.length >= 2
+          ? selPart.tubePoints
+          : DEFAULT_TUBE_POINTS;
+
+      const helperGroup = new THREE.Group();
+      helperGroup.name = '__tubeControlHelpers';
+      helperGroup.userData.isTubeHelper = true;
+
+      const linePositions = new Float32Array(pts.length * 3);
+      pts.forEach((pt, idx) => {
+        linePositions[idx * 3] = pt[0];
+        linePositions[idx * 3 + 1] = pt[1];
+        linePositions[idx * 3 + 2] = pt[2];
+      });
+      const lineGeo = new THREE.BufferGeometry();
+      lineGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+      const lineMat = new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.6,
+        depthTest: false,
+      });
+      const line = new THREE.Line(lineGeo, lineMat);
+      line.userData.isTubeHelper = true;
+      line.renderOrder = 19;
+      helperGroup.add(line);
+      tubeControlLine = line;
+      tubeHelperGeometries.push(lineGeo);
+      tubeHelperMaterials.push(lineMat);
+
+      const sphereGeo = new THREE.SphereGeometry(0.11, 14, 10);
+      tubeHelperGeometries.push(sphereGeo);
+
+      const invScaleX = 1 / Math.max(0.15, partHolder.scale.x);
+      const invScaleY = 1 / Math.max(0.15, partHolder.scale.y);
+      const invScaleZ = 1 / Math.max(0.15, partHolder.scale.z);
+      const scales = selPart.tubePointScales ?? [];
+      const rots = selPart.tubePointRotations ?? [];
+
+      pts.forEach((pt, idx) => {
+        const isActive = selectedTubePointIndexRef.current === idx;
+        const ptScale = Math.max(0.15, Math.min(4, scales[idx] ?? 1));
+        const ptRot = rots[idx] ?? [0, 0, 0];
+        const mat = new THREE.MeshBasicMaterial({
+          color: isActive ? 0xfde047 : 0x38bdf8,
+          transparent: true,
+          opacity: isActive ? 1.0 : 0.85,
+          depthTest: false,
+        });
+        tubeHelperMaterials.push(mat);
+        const node = new THREE.Mesh(sphereGeo, mat);
+        node.position.set(pt[0], pt[1], pt[2]);
+        node.rotation.set(
+          THREE.MathUtils.degToRad(ptRot[0]),
+          THREE.MathUtils.degToRad(ptRot[1]),
+          THREE.MathUtils.degToRad(ptRot[2]),
+        );
+        const mult = (isActive ? 1.25 : 1.0) * (0.55 + 0.45 * ptScale);
+        node.scale.set(invScaleX * mult, invScaleY * mult, invScaleZ * mult);
+        node.renderOrder = isActive ? 22 : 20;
+        node.userData.isTubeHelper = true;
+        node.userData.partId = selPart.id;
+        node.userData.tubePointIndex = idx;
+        node.userData.baseNodeScale = [invScaleX * mult, invScaleY * mult, invScaleZ * mult];
+        node.userData.initialPointScale = ptScale;
+        helperGroup.add(node);
+        tubePointHandles.push(node);
+      });
+
+      partHolder.add(helperGroup);
+      tubeHelperGroup = helperGroup;
+    };
 
     const attachGizmoToSelection = () => {
       if (!currentHandle) {
         transformControls.detach();
         return;
       }
+      if (
+        selectedPartIdRef.current &&
+        selectedTubePointIndexRef.current !== null &&
+        tubePointHandles[selectedTubePointIndexRef.current]
+      ) {
+        transformControls.setMode(gizmoModeRef.current);
+        transformControls.attach(
+          tubePointHandles[selectedTubePointIndexRef.current],
+        );
+        return;
+      }
+      transformControls.setMode(gizmoModeRef.current);
       if (selectedPartIdRef.current) {
         const obj = currentHandle.partObjects.get(selectedPartIdRef.current);
         if (obj) {
@@ -732,6 +927,8 @@ export function VectorBuilderModal({
     const rebuildSceneModel = () => {
       if (isGizmoDraggingRef.current) return;
       transformControls.detach();
+      disposeLiveDragTempGeos();
+      disposeTubeHelpers();
       if (currentHandle) {
         modelHolder.remove(currentHandle.root);
         currentHandle.dispose();
@@ -743,6 +940,7 @@ export function VectorBuilderModal({
         showHelpers: true,
       });
       modelHolder.add(currentHandle.root);
+      buildTubePointHelpers();
       attachGizmoToSelection();
     };
     rebuildSceneModelRef.current = rebuildSceneModel;
@@ -769,6 +967,119 @@ export function VectorBuilderModal({
 
     rebuildSceneModel();
 
+    const computeDraggedPointScale = (attached: THREE.Object3D): number => {
+      const baseScale = (attached.userData?.baseNodeScale as
+        | [number, number, number]
+        | undefined) ?? [1, 1, 1];
+      const initialPtScale =
+        typeof attached.userData?.initialPointScale === 'number'
+          ? attached.userData.initialPointScale
+          : 1;
+      const rx = attached.scale.x / Math.max(1e-4, baseScale[0]);
+      const ry = attached.scale.y / Math.max(1e-4, baseScale[1]);
+      const rz = attached.scale.z / Math.max(1e-4, baseScale[2]);
+      const dx = Math.abs(rx - 1);
+      const dy = Math.abs(ry - 1);
+      const dz = Math.abs(rz - 1);
+      let ratio = (rx + ry + rz) / 3;
+      if (dx > 0.001 && dy < 0.001 && dz < 0.001) ratio = rx;
+      else if (dy > 0.001 && dx < 0.001 && dz < 0.001) ratio = ry;
+      else if (dz > 0.001 && dx < 0.001 && dy < 0.001) ratio = rz;
+      return Math.max(0.15, Math.min(4, initialPtScale * ratio));
+    };
+
+    transformControls.addEventListener('objectChange', () => {
+      if (!isGizmoDraggingRef.current) return;
+      const ptIdx = selectedTubePointIndexRef.current;
+      const pid = selectedPartIdRef.current;
+      if (ptIdx === null || !pid || !currentHandle) return;
+      const attached = transformControls.object;
+      if (!attached || attached.userData?.tubePointIndex !== ptIdx) return;
+
+      const selPart = draftRef.current.parts.find((p) => p.id === pid);
+      if (!selPart || selPart.shape !== 'tube') return;
+      const partHolder = currentHandle.partObjects.get(pid);
+      if (!partHolder) return;
+
+      const nextPts = (
+        selPart.tubePoints && selPart.tubePoints.length >= 2
+          ? selPart.tubePoints
+          : DEFAULT_TUBE_POINTS
+      ).map((row) => [...row] as [number, number, number]);
+
+      if (!nextPts[ptIdx]) return;
+
+      const nextScales = nextPts.map((_, i) =>
+        Math.max(0.15, Math.min(4, selPart.tubePointScales?.[i] ?? 1)),
+      );
+      const nextRotations = nextPts.map(
+        (_, i) =>
+          [...(selPart.tubePointRotations?.[i] ?? [0, 0, 0])] as [
+            number,
+            number,
+            number,
+          ],
+      );
+
+      if (transformControls.mode === 'scale') {
+        nextScales[ptIdx] = computeDraggedPointScale(attached);
+      } else if (transformControls.mode === 'rotate') {
+        nextRotations[ptIdx] = [
+          round1(THREE.MathUtils.radToDeg(attached.rotation.x)),
+          round1(THREE.MathUtils.radToDeg(attached.rotation.y)),
+          round1(THREE.MathUtils.radToDeg(attached.rotation.z)),
+        ];
+      } else {
+        nextPts[ptIdx] = [
+          attached.position.x,
+          attached.position.y,
+          attached.position.z,
+        ];
+
+        if (tubeControlLine) {
+          const posAttr = tubeControlLine.geometry.getAttribute(
+            'position',
+          ) as THREE.BufferAttribute;
+          posAttr.setXYZ(
+            ptIdx,
+            attached.position.x,
+            attached.position.y,
+            attached.position.z,
+          );
+          posAttr.needsUpdate = true;
+        }
+      }
+
+      const bodyMesh = partHolder.children.find(
+        (c): c is THREE.Mesh =>
+          (c as THREE.Mesh).isMesh && !c.userData?.isTubeHelper,
+      );
+      if (bodyMesh) {
+        const nextGeo = buildPartGeometry({
+          ...selPart,
+          tubePoints: nextPts,
+          tubePointScales: nextScales,
+          tubePointRotations: nextRotations,
+        });
+        disposeLiveDragTempGeos();
+        liveDragTempGeos.push(nextGeo);
+        bodyMesh.geometry = nextGeo;
+
+        const edgesObj = partHolder.children.find(
+          (c): c is THREE.LineSegments =>
+            (c as THREE.LineSegments).isLineSegments &&
+            !c.userData?.isTubeHelper,
+        );
+        if (edgesObj) {
+          const edgeAngle =
+            (selPart.materialStyle ?? 'vector') === 'vector' ? 16 : 18;
+          const nextEdgeGeo = new THREE.EdgesGeometry(nextGeo, edgeAngle);
+          liveDragTempGeos.push(nextEdgeGeo);
+          edgesObj.geometry = nextEdgeGeo;
+        }
+      }
+    });
+
     transformControls.addEventListener('dragging-changed', (event) => {
       const dragging = Boolean(event.value);
       orbit.enabled = !dragging;
@@ -776,6 +1087,100 @@ export function VectorBuilderModal({
       if (!dragging) {
         const attached = transformControls.object;
         if (attached) {
+          if (
+            selectedPartIdRef.current &&
+            selectedTubePointIndexRef.current !== null &&
+            attached.userData?.tubePointIndex === selectedTubePointIndexRef.current
+          ) {
+            const pid = selectedPartIdRef.current;
+            const ptIdx = selectedTubePointIndexRef.current;
+            const prevPart = draftRef.current.parts.find((p) => p.id === pid);
+            const basePts = (
+              prevPart?.tubePoints && prevPart.tubePoints.length >= 2
+                ? prevPart.tubePoints
+                : DEFAULT_TUBE_POINTS
+            ).map((row) => [...row] as [number, number, number]);
+
+            if (transformControls.mode === 'scale') {
+              const nextScales = basePts.map((_, i) =>
+                round2(Math.max(0.15, Math.min(4, prevPart?.tubePointScales?.[i] ?? 1))),
+              );
+              const nextScale = round2(computeDraggedPointScale(attached));
+              const prevScale = nextScales[ptIdx] ?? 1;
+              if (nextScale !== prevScale) {
+                nextScales[ptIdx] = nextScale;
+                commitDraftUpdateRef.current((base) => ({
+                  ...base,
+                  parts: base.parts.map((p) =>
+                    p.id === pid ? { ...p, tubePointScales: nextScales } : p,
+                  ),
+                }));
+              } else if (liveDragTempGeos.length > 0) {
+                rebuildSceneModel();
+              }
+              return;
+            }
+
+            if (transformControls.mode === 'rotate') {
+              const nextRotations = basePts.map(
+                (_, i) =>
+                  [...(prevPart?.tubePointRotations?.[i] ?? [0, 0, 0])] as [
+                    number,
+                    number,
+                    number,
+                  ],
+              );
+              const nextRot: [number, number, number] = [
+                round1(THREE.MathUtils.radToDeg(attached.rotation.x)),
+                round1(THREE.MathUtils.radToDeg(attached.rotation.y)),
+                round1(THREE.MathUtils.radToDeg(attached.rotation.z)),
+              ];
+              const prevRot = nextRotations[ptIdx] ?? [0, 0, 0];
+              const rotChanged =
+                prevRot[0] !== nextRot[0] ||
+                prevRot[1] !== nextRot[1] ||
+                prevRot[2] !== nextRot[2];
+              if (rotChanged) {
+                nextRotations[ptIdx] = nextRot;
+                commitDraftUpdateRef.current((base) => ({
+                  ...base,
+                  parts: base.parts.map((p) =>
+                    p.id === pid
+                      ? { ...p, tubePointRotations: nextRotations }
+                      : p,
+                  ),
+                }));
+              } else if (liveDragTempGeos.length > 0) {
+                rebuildSceneModel();
+              }
+              return;
+            }
+
+            const nextPt: [number, number, number] = [
+              round2(attached.position.x),
+              round2(attached.position.y),
+              round2(attached.position.z),
+            ];
+            const prevPt = basePts[ptIdx];
+            const changed =
+              !prevPt ||
+              prevPt[0] !== nextPt[0] ||
+              prevPt[1] !== nextPt[1] ||
+              prevPt[2] !== nextPt[2];
+            if (changed && prevPt) {
+              basePts[ptIdx] = nextPt;
+              commitDraftUpdateRef.current((base) => ({
+                ...base,
+                parts: base.parts.map((p) =>
+                  p.id === pid ? { ...p, tubePoints: basePts } : p,
+                ),
+              }));
+            } else if (liveDragTempGeos.length > 0) {
+              rebuildSceneModel();
+            }
+            return;
+          }
+
           const pos: [number, number, number] = [
             round2(attached.position.x),
             round2(attached.position.y),
@@ -845,19 +1250,24 @@ export function VectorBuilderModal({
       }
     });
 
-    // Click to select part via Raycaster
+    // Click to select tube control point or part via Raycaster
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
+    let downOnGizmo = false;
 
     const handlePointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
+      downOnGizmo = transformControls.axis !== null;
     };
 
     const handlePointerUp = (e: PointerEvent) => {
-      if (isGizmoDraggingRef.current) return;
+      if (downOnGizmo || isGizmoDraggingRef.current) {
+        downOnGizmo = false;
+        return;
+      }
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
       if (!currentHandle) return;
 
@@ -866,12 +1276,26 @@ export function VectorBuilderModal({
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
       raycaster.setFromCamera(pointer, activeCamera);
+
+      if (tubePointHandles.length > 0) {
+        const pointHits = raycaster.intersectObjects(tubePointHandles, false);
+        if (pointHits.length > 0) {
+          const idx = pointHits[0].object.userData?.tubePointIndex;
+          if (typeof idx === 'number') {
+            setSelectedTubePointIndex(idx);
+            return;
+          }
+        }
+      }
+
       const hits = raycaster.intersectObjects(currentHandle.root.children, true);
       for (const hit of hits) {
+        if (hit.object.userData?.isTubeHelper) continue;
         const pid = hit.object.userData?.partId as string | undefined;
         if (pid) {
           setSelectedGroupId(null);
           setSelectedPartId(pid);
+          setSelectedTubePointIndex(null);
           break;
         }
       }
@@ -920,6 +1344,8 @@ export function VectorBuilderModal({
       transformControls.dispose();
       transformControlsRef.current = null;
       orbit.dispose();
+      disposeLiveDragTempGeos();
+      disposeTubeHelpers();
       if (currentHandle) {
         currentHandle.dispose();
       }
@@ -934,9 +1360,13 @@ export function VectorBuilderModal({
   }, [isOpen]);
 
   useEffect(() => {
+    setSelectedTubePointIndex(null);
+  }, [selectedPartId, selectedGroupId]);
+
+  useEffect(() => {
     if (!isOpen) return;
     rebuildSceneModelRef.current?.();
-  }, [isOpen, draft, selectedPartId, selectedGroupId]);
+  }, [isOpen, draft, selectedPartId, selectedGroupId, selectedTubePointIndex]);
 
   useEffect(() => {
     const tc = transformControlsRef.current;
@@ -945,7 +1375,7 @@ export function VectorBuilderModal({
     tc.setTranslationSnap(snapEnabled ? 0.25 : null);
     tc.setRotationSnap(snapEnabled ? THREE.MathUtils.degToRad(15) : null);
     tc.setScaleSnap(snapEnabled ? 0.1 : null);
-  }, [gizmoMode, snapEnabled, isOpen]);
+  }, [gizmoMode, snapEnabled, isOpen, selectedTubePointIndex]);
 
   // Keyboard shortcuts for gizmo, undo & camera modes inside builder
   useEffect(() => {
@@ -971,9 +1401,11 @@ export function VectorBuilderModal({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'g' || e.key === 'G') setGizmoMode('translate');
-      else if (e.key === 'r' || e.key === 'R') setGizmoMode('rotate');
-      else if (e.key === 's' || e.key === 'S') setGizmoMode('scale');
-      else if (e.key === '5') {
+      else if (e.key === 'r' || e.key === 'R') {
+        setGizmoMode('rotate');
+      } else if (e.key === 's' || e.key === 'S') {
+        setGizmoMode('scale');
+      } else if (e.key === '5') {
         setProjectionModeRef.current?.(
           cameraProjectionRef.current === 'perspective'
             ? 'orthographic'
@@ -1228,6 +1660,8 @@ export function VectorBuilderModal({
               {(draft.groups ?? []).map((grp) => {
                 const groupParts = draft.parts.filter((p) => p.groupId === grp.id);
                 const isGroupSelected = selectedGroupId === grp.id;
+                const isRenamingGroup =
+                  renamingTarget?.kind === 'group' && renamingTarget.id === grp.id;
                 return (
                   <div
                     key={grp.id}
@@ -1238,16 +1672,56 @@ export function VectorBuilderModal({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 px-1 pb-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedPartId(null);
-                          setSelectedGroupId(grp.id);
-                        }}
-                        className="text-left text-[11px] font-semibold text-fuchsia-200 truncate cursor-pointer flex-1"
-                      >
-                        ▸ {grp.name} ({groupParts.length})
-                      </button>
+                      {isRenamingGroup ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label={`Rename ${grp.name}`}
+                          value={renamingValue}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => setRenamingValue(e.target.value)}
+                          onBlur={commitInlineRename}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitInlineRename();
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              cancelInlineRename();
+                            }
+                          }}
+                          className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-slate-900 border border-fuchsia-400/70 text-[11px] font-semibold text-fuchsia-100 focus:outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedPartId(null);
+                            setSelectedGroupId(grp.id);
+                          }}
+                          onDoubleClick={() =>
+                            beginInlineRename('group', grp.id, grp.name)
+                          }
+                          title="Click to select assembly · Double-click to rename"
+                          className="text-left text-[11px] font-semibold text-fuchsia-200 truncate cursor-pointer flex-1"
+                        >
+                          ▸ {grp.name} ({groupParts.length})
+                        </button>
+                      )}
+                      {!isRenamingGroup && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            beginInlineRename('group', grp.id, grp.name)
+                          }
+                          title="Rename assembly"
+                          aria-label={`Rename ${grp.name}`}
+                          className="p-0.5 rounded text-slate-400 hover:text-fuchsia-200 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleUngroup(grp.id)}
@@ -1264,6 +1738,17 @@ export function VectorBuilderModal({
                           part={part}
                           selected={selectedPartId === part.id}
                           checked={checkedPartIds.includes(part.id)}
+                          isRenaming={
+                            renamingTarget?.kind === 'part' &&
+                            renamingTarget.id === part.id
+                          }
+                          renamingValue={renamingValue}
+                          onStartRename={() =>
+                            beginInlineRename('part', part.id, part.name)
+                          }
+                          onChangeRename={setRenamingValue}
+                          onCommitRename={commitInlineRename}
+                          onCancelRename={cancelInlineRename}
                           onToggleCheck={() =>
                             setCheckedPartIds((prev) =>
                               prev.includes(part.id)
@@ -1293,6 +1778,17 @@ export function VectorBuilderModal({
                     part={part}
                     selected={selectedPartId === part.id}
                     checked={checkedPartIds.includes(part.id)}
+                    isRenaming={
+                      renamingTarget?.kind === 'part' &&
+                      renamingTarget.id === part.id
+                    }
+                    renamingValue={renamingValue}
+                    onStartRename={() =>
+                      beginInlineRename('part', part.id, part.name)
+                    }
+                    onChangeRename={setRenamingValue}
+                    onCommitRename={commitInlineRename}
+                    onCancelRename={cancelInlineRename}
                     onToggleCheck={() =>
                       setCheckedPartIds((prev) =>
                         prev.includes(part.id)
@@ -1664,65 +2160,307 @@ export function VectorBuilderModal({
                   </label>
                 )}
 
-                {selectedPart.shape === 'tube' && (
-                  <div className="flex flex-col gap-2 bg-slate-950/70 p-2 rounded-xl border border-slate-800">
-                    <label className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-400">Tube Radius</span>
-                      <input
-                        type="range"
-                        min={0.03}
-                        max={0.4}
-                        step={0.01}
-                        value={selectedPart.tubeRadius ?? 0.12}
-                        onChange={(e) =>
-                          updateSelectedPart(
-                            {
-                              tubeRadius: parseFloat(e.target.value),
-                            },
-                            'tubeRadius',
-                          )
-                        }
-                        className="subspace-range w-24"
-                      />
-                      <span className="font-mono-tabular text-cyan-300 w-9 text-right">
-                        {(selectedPart.tubeRadius ?? 0.12).toFixed(2)}
-                      </span>
-                    </label>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Curve Control Points
-                    </div>
-                    {(selectedPart.tubePoints ?? DEFAULT_TUBE_POINTS).map(
-                      (pt, idx) => (
-                        <div key={idx} className="grid grid-cols-[20px_1fr_1fr_1fr] gap-1 items-center">
-                          <span className="text-[10px] font-mono-tabular text-slate-400">
-                            P{idx + 1}
-                          </span>
-                          {([0, 1, 2] as const).map((axis) => (
+                {selectedPart.shape === 'tube' && (() => {
+                  const tubePts =
+                    selectedPart.tubePoints && selectedPart.tubePoints.length >= 2
+                      ? selectedPart.tubePoints
+                      : DEFAULT_TUBE_POINTS;
+                  const activeIdx =
+                    selectedTubePointIndex !== null &&
+                    selectedTubePointIndex < tubePts.length
+                      ? selectedTubePointIndex
+                      : null;
+                  const activePoint =
+                    activeIdx !== null ? tubePts[activeIdx] : null;
+                  const activeScale =
+                    activeIdx !== null
+                      ? Math.max(0.15, Math.min(4, selectedPart.tubePointScales?.[activeIdx] ?? 1))
+                      : 1;
+                  const activeRotation: [number, number, number] =
+                    activeIdx !== null
+                      ? selectedPart.tubePointRotations?.[activeIdx] ?? [0, 0, 0]
+                      : [0, 0, 0];
+
+                  const handleAddTubePoint = () => {
+                    const basePts = tubePts.map(
+                      (row) => [...row] as [number, number, number],
+                    );
+                    const baseScales = tubePts.map((_, i) =>
+                      round2(selectedPart.tubePointScales?.[i] ?? 1),
+                    );
+                    const baseRots = tubePts.map(
+                      (_, i) =>
+                        [
+                          ...(selectedPart.tubePointRotations?.[i] ?? [0, 0, 0]),
+                        ] as [number, number, number],
+                    );
+
+                    let insertIdx: number;
+                    if (activeIdx !== null && activeIdx < basePts.length - 1) {
+                      insertIdx = activeIdx + 1;
+                      const a = basePts[activeIdx];
+                      const b = basePts[activeIdx + 1];
+                      const rA = baseRots[activeIdx];
+                      const rB = baseRots[activeIdx + 1];
+                      basePts.splice(insertIdx, 0, [
+                        round2((a[0] + b[0]) * 0.5),
+                        round2((a[1] + b[1]) * 0.5),
+                        round2((a[2] + b[2]) * 0.5),
+                      ]);
+                      baseScales.splice(
+                        insertIdx,
+                        0,
+                        round2((baseScales[activeIdx] + baseScales[activeIdx + 1]) * 0.5),
+                      );
+                      baseRots.splice(insertIdx, 0, [
+                        round1((rA[0] + rB[0]) * 0.5),
+                        round1((rA[1] + rB[1]) * 0.5),
+                        round1((rA[2] + rB[2]) * 0.5),
+                      ]);
+                    } else {
+                      insertIdx = basePts.length;
+                      const last = basePts[basePts.length - 1];
+                      const prev = basePts[basePts.length - 2];
+                      const dx = last[0] - prev[0];
+                      const dy = last[1] - prev[1];
+                      const dz = last[2] - prev[2];
+                      const len = Math.hypot(dx, dy, dz);
+                      const step = 0.65;
+                      const dir: [number, number, number] =
+                        len > 1e-4
+                          ? [(dx / len) * step, (dy / len) * step, (dz / len) * step]
+                          : [step, 0, 0];
+                      basePts.push([
+                        round2(last[0] + dir[0]),
+                        round2(last[1] + dir[1]),
+                        round2(last[2] + dir[2]),
+                      ]);
+                      baseScales.push(baseScales[baseScales.length - 1] ?? 1);
+                      baseRots.push([
+                        ...(baseRots[baseRots.length - 1] ?? [0, 0, 0]),
+                      ]);
+                    }
+
+                    updateSelectedPart({
+                      tubePoints: basePts,
+                      tubePointScales: baseScales,
+                      tubePointRotations: baseRots,
+                    });
+                    setSelectedTubePointIndex(insertIdx);
+                  };
+
+                  const handleDeleteTubePoint = () => {
+                    if (activeIdx === null || tubePts.length <= 2) return;
+                    const basePts = tubePts
+                      .filter((_, i) => i !== activeIdx)
+                      .map((row) => [...row] as [number, number, number]);
+                    const baseScales = tubePts
+                      .map((_, i) => round2(selectedPart.tubePointScales?.[i] ?? 1))
+                      .filter((_, i) => i !== activeIdx);
+                    const baseRots = tubePts
+                      .map(
+                        (_, i) =>
+                          [
+                            ...(selectedPart.tubePointRotations?.[i] ?? [0, 0, 0]),
+                          ] as [number, number, number],
+                      )
+                      .filter((_, i) => i !== activeIdx);
+
+                    updateSelectedPart({
+                      tubePoints: basePts,
+                      tubePointScales: baseScales,
+                      tubePointRotations: baseRots,
+                    });
+                    setSelectedTubePointIndex(
+                      Math.min(activeIdx, basePts.length - 1),
+                    );
+                  };
+
+                  return (
+                    <div className="flex flex-col gap-2 bg-slate-950/70 p-2 rounded-xl border border-slate-800">
+                      <label className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-400">Tube Radius</span>
+                        <input
+                          type="range"
+                          min={0.03}
+                          max={0.4}
+                          step={0.01}
+                          value={selectedPart.tubeRadius ?? 0.12}
+                          onChange={(e) =>
+                            updateSelectedPart(
+                              {
+                                tubeRadius: parseFloat(e.target.value),
+                              },
+                              'tubeRadius',
+                            )
+                          }
+                          className="subspace-range w-24"
+                        />
+                        <span className="font-mono-tabular text-cyan-300 w-9 text-right">
+                          {(selectedPart.tubeRadius ?? 0.12).toFixed(2)}
+                        </span>
+                      </label>
+
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          Curve Points ({tubePts.length})
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={handleAddTubePoint}
+                            title={
+                              activeIdx !== null && activeIdx < tubePts.length - 1
+                                ? `Split section after P${activeIdx + 1}`
+                                : 'Extend curve with a new point'
+                            }
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-lime-500/20 hover:bg-lime-500/30 text-lime-200 border border-lime-400/45 cursor-pointer transition"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Add
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDeleteTubePoint}
+                            disabled={activeIdx === null || tubePts.length <= 2}
+                            title={
+                              tubePts.length <= 2
+                                ? 'At least 2 points required'
+                                : activeIdx === null
+                                  ? 'Select a point to delete'
+                                  : `Delete P${activeIdx + 1}`
+                            }
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/40 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Del
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTubePointIndex(null)}
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium cursor-pointer transition ${
+                              activeIdx === null
+                                ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/50'
+                                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                            }`}
+                          >
+                            Whole
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1">
+                        {tubePts.map((_, idx) => {
+                          const isSelectedPt = activeIdx === idx;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() =>
+                                setSelectedTubePointIndex(
+                                  isSelectedPt ? null : idx,
+                                )
+                              }
+                              className={`py-1 rounded-lg text-[11px] font-mono-tabular font-semibold cursor-pointer transition border ${
+                                isSelectedPt
+                                  ? 'bg-amber-500/25 text-amber-200 border-amber-400/60'
+                                  : 'bg-slate-900 text-slate-300 hover:text-white border-slate-700 hover:border-cyan-400/50'
+                              }`}
+                            >
+                              P{idx + 1}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activeIdx !== null && activePoint ? (
+                        <>
+                          <label className="flex items-center justify-between gap-2 text-xs bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+                            <span className="text-slate-300">
+                              Point P{activeIdx + 1} Scale
+                            </span>
                             <input
-                              key={axis}
-                              type="number"
-                              step={0.1}
-                              value={pt[axis]}
+                              type="range"
+                              min={0.15}
+                              max={3}
+                              step={0.05}
+                              value={activeScale}
                               onChange={(e) => {
-                                const val = parseFloat(e.target.value);
-                                if (!Number.isFinite(val)) return;
-                                const pts = (
-                                  selectedPart.tubePoints ?? DEFAULT_TUBE_POINTS
-                                ).map((row) => [...row] as [number, number, number]);
-                                pts[idx][axis] = round2(val);
+                                const nextScales = tubePts.map((_, i) =>
+                                  round2(
+                                    selectedPart.tubePointScales?.[i] ?? 1,
+                                  ),
+                                );
+                                nextScales[activeIdx] = round2(
+                                  parseFloat(e.target.value),
+                                );
                                 updateSelectedPart(
-                                  { tubePoints: pts },
-                                  `tubePoint:${idx}:${axis}`,
+                                  { tubePointScales: nextScales },
+                                  `tubePointScale:${activeIdx}`,
                                 );
                               }}
-                              className="w-full px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] font-mono-tabular text-slate-200 text-center"
+                              className="subspace-range w-24"
                             />
-                          ))}
+                            <span className="font-mono-tabular text-amber-300 w-10 text-right">
+                              {activeScale.toFixed(2)}×
+                            </span>
+                          </label>
+                          <TransformTripleInputs
+                            label={`Point P${activeIdx + 1} Position (G)`}
+                            values={activePoint}
+                            min={-4}
+                            max={4}
+                            step={0.05}
+                            onChange={(nextPt) => {
+                              const pts = tubePts.map(
+                                (row) => [...row] as [number, number, number],
+                              );
+                              pts[activeIdx] = [
+                                round2(nextPt[0]),
+                                round2(nextPt[1]),
+                                round2(nextPt[2]),
+                              ];
+                              updateSelectedPart(
+                                { tubePoints: pts },
+                                `tubePoint:${activeIdx}`,
+                              );
+                            }}
+                          />
+                          <TransformTripleInputs
+                            label={`Point P${activeIdx + 1} Rotation ° (R)`}
+                            values={activeRotation}
+                            min={-180}
+                            max={180}
+                            step={5}
+                            onChange={(nextRot) => {
+                              const rots = tubePts.map(
+                                (_, i) =>
+                                  [
+                                    ...(selectedPart.tubePointRotations?.[i] ?? [
+                                      0, 0, 0,
+                                    ]),
+                                  ] as [number, number, number],
+                              );
+                              rots[activeIdx] = [
+                                round1(nextRot[0]),
+                                round1(nextRot[1]),
+                                round1(nextRot[2]),
+                              ];
+                              updateSelectedPart(
+                                { tubePointRotations: rots },
+                                `tubePointRot:${activeIdx}`,
+                              );
+                            }}
+                          />
+                        </>
+                      ) : (
+                        <div className="text-[11px] text-slate-400">
+                          Select a point above or click a sphere in 3D view to Move (G), Rotate (R), or Scale (S) it, or click + Add to split/extend.
                         </div>
-                      ),
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  );
+                })()}
               </>
             ) : selectedGroup ? (
               <>
@@ -1777,6 +2515,12 @@ function PartListRow({
   part,
   selected,
   checked,
+  isRenaming,
+  renamingValue,
+  onStartRename,
+  onChangeRename,
+  onCommitRename,
+  onCancelRename,
   onToggleCheck,
   onSelect,
   onDuplicate,
@@ -1785,6 +2529,12 @@ function PartListRow({
   part: VectorModelPart;
   selected: boolean;
   checked: boolean;
+  isRenaming: boolean;
+  renamingValue: string;
+  onStartRename: () => void;
+  onChangeRename: (val: string) => void;
+  onCommitRename: () => void;
+  onCancelRename: () => void;
   onToggleCheck: () => void;
   onSelect: () => void;
   onDuplicate: () => void;
@@ -1792,7 +2542,7 @@ function PartListRow({
 }) {
   return (
     <div
-      className={`flex items-center gap-1.5 px-1.5 py-1 rounded-lg border transition ${
+      className={`flex items-center gap-1 px-1.5 py-1 rounded-lg border transition ${
         selected
           ? 'bg-cyan-500/20 border-cyan-400/60 text-white'
           : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -1809,18 +2559,54 @@ function PartListRow({
         className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
         style={{ backgroundColor: part.color }}
       />
-      <button
-        type="button"
-        onClick={onSelect}
-        className="flex-1 text-left text-[11px] font-medium truncate cursor-pointer"
-      >
-        {part.name}
-      </button>
+      {isRenaming ? (
+        <input
+          type="text"
+          autoFocus
+          aria-label={`Rename ${part.name}`}
+          value={renamingValue}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => onChangeRename(e.target.value)}
+          onBlur={onCommitRename}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onCommitRename();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              onCancelRename();
+            }
+          }}
+          className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-slate-900 border border-cyan-400/70 text-[11px] font-medium text-white focus:outline-none"
+        />
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={onSelect}
+            onDoubleClick={onStartRename}
+            title="Click to select · Double-click to rename"
+            className="flex-1 min-w-0 text-left text-[11px] font-medium truncate cursor-pointer"
+          >
+            {part.name}
+          </button>
+          <button
+            type="button"
+            onClick={onStartRename}
+            title="Rename"
+            aria-label={`Rename ${part.name}`}
+            className="p-0.5 rounded text-slate-400 hover:text-cyan-200 cursor-pointer shrink-0"
+          >
+            <Pencil className="w-3 h-3" />
+          </button>
+        </>
+      )}
       <button
         type="button"
         onClick={onDuplicate}
         title="Duplicate"
-        className="p-0.5 rounded text-slate-400 hover:text-cyan-200 cursor-pointer"
+        className="p-0.5 rounded text-slate-400 hover:text-cyan-200 cursor-pointer shrink-0"
       >
         <Copy className="w-3 h-3" />
       </button>
@@ -1828,7 +2614,7 @@ function PartListRow({
         type="button"
         onClick={onDelete}
         title="Delete"
-        className="p-0.5 rounded text-slate-400 hover:text-rose-300 cursor-pointer"
+        className="p-0.5 rounded text-slate-400 hover:text-rose-300 cursor-pointer shrink-0"
       >
         <Trash2 className="w-3 h-3" />
       </button>

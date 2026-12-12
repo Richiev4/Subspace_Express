@@ -468,6 +468,8 @@ export function cloneVectorModel(
       rotation: [...p.rotation] as [number, number, number],
       scale: [...p.scale] as [number, number, number],
       tubePoints: p.tubePoints?.map((pt) => [...pt] as [number, number, number]),
+      tubePointScales: p.tubePointScales ? [...p.tubePointScales] : undefined,
+      tubePointRotations: p.tubePointRotations?.map((r) => [...r] as [number, number, number]),
       faceTextures: p.faceTextures ? { ...p.faceTextures } : undefined,
       faceTextureMirrors: p.faceTextureMirrors ? { ...p.faceTextureMirrors } : undefined,
       faceColors: p.faceColors ? { ...p.faceColors } : undefined,
@@ -528,13 +530,109 @@ export function buildPartGeometry(part: VectorModelPart): THREE.BufferGeometry {
       const curve = new THREE.CatmullRomCurve3(
         pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
       );
-      return new THREE.TubeGeometry(
+      const tubularSegments = Math.max(28, pts.length * 8);
+      const radialSegments = 10;
+      const tubeGeo = new THREE.TubeGeometry(
         curve,
-        28,
+        tubularSegments,
         Math.max(0.03, Math.min(0.45, part.tubeRadius ?? 0.12)),
-        10,
+        radialSegments,
         false,
       );
+      const scales = pts.map((_, idx) =>
+        Math.max(0.15, Math.min(4, part.tubePointScales?.[idx] ?? 1)),
+      );
+      const rots = pts.map((_, idx) => part.tubePointRotations?.[idx] ?? [0, 0, 0]);
+      const hasCustomScale = scales.some((s) => Math.abs(s - 1) > 0.001);
+      const hasCustomRot = rots.some(
+        (r) => Math.abs(r[0]) > 0.05 || Math.abs(r[1]) > 0.05 || Math.abs(r[2]) > 0.05,
+      );
+
+      if ((hasCustomScale || hasCustomRot) && pts.length >= 2) {
+        const ctrlU: number[] = [0];
+        let totalChord = 0;
+        const chordLens: number[] = [0];
+        for (let k = 1; k < pts.length; k++) {
+          const dx = pts[k][0] - pts[k - 1][0];
+          const dy = pts[k][1] - pts[k - 1][1];
+          const dz = pts[k][2] - pts[k - 1][2];
+          totalChord += Math.hypot(dx, dy, dz);
+          chordLens.push(totalChord);
+        }
+        for (let k = 1; k < pts.length; k++) {
+          ctrlU.push(
+            totalChord > 1e-5
+              ? chordLens[k] / totalChord
+              : k / Math.max(1, pts.length - 1),
+          );
+        }
+
+        const quats = hasCustomRot
+          ? rots.map((r) =>
+              new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(
+                  THREE.MathUtils.degToRad(r[0]),
+                  THREE.MathUtils.degToRad(r[1]),
+                  THREE.MathUtils.degToRad(r[2]),
+                ),
+              ),
+            )
+          : [];
+
+        const evalSegmentAtU = (u: number): { k: number; smooth: number } => {
+          const last = ctrlU.length - 1;
+          if (u <= ctrlU[0]) return { k: 0, smooth: 0 };
+          if (u >= ctrlU[last]) return { k: Math.max(0, last - 1), smooth: 1 };
+          for (let k = 0; k < last; k++) {
+            if (u <= ctrlU[k + 1]) {
+              const span = ctrlU[k + 1] - ctrlU[k];
+              const t = span > 1e-5 ? (u - ctrlU[k]) / span : 0;
+              return { k, smooth: t * t * (3 - 2 * t) };
+            }
+          }
+          return { k: Math.max(0, last - 1), smooth: 1 };
+        };
+
+        const posAttr = tubeGeo.getAttribute('position') as THREE.BufferAttribute;
+        const ringStride = radialSegments + 1;
+        if (posAttr.count === (tubularSegments + 1) * ringStride) {
+          const center = new THREE.Vector3();
+          const offset = new THREE.Vector3();
+          const ringQuat = new THREE.Quaternion();
+          for (let i = 0; i <= tubularSegments; i++) {
+            const u = i / tubularSegments;
+            curve.getPointAt(u, center);
+            const { k, smooth } = evalSegmentAtU(u);
+            const s = hasCustomScale
+              ? scales[k] + (scales[k + 1] - scales[k]) * smooth
+              : 1;
+            if (hasCustomRot) {
+              ringQuat.copy(quats[k]).slerp(quats[k + 1], smooth);
+            }
+            const baseIdx = i * ringStride;
+            for (let j = 0; j < ringStride; j++) {
+              const vIdx = baseIdx + j;
+              offset.set(
+                (posAttr.getX(vIdx) - center.x) * s,
+                (posAttr.getY(vIdx) - center.y) * s,
+                (posAttr.getZ(vIdx) - center.z) * s,
+              );
+              if (hasCustomRot) {
+                offset.applyQuaternion(ringQuat);
+              }
+              posAttr.setXYZ(
+                vIdx,
+                center.x + offset.x,
+                center.y + offset.y,
+                center.z + offset.z,
+              );
+            }
+          }
+          posAttr.needsUpdate = true;
+          tubeGeo.computeVertexNormals();
+        }
+      }
+      return tubeGeo;
     }
     case 'frontMarker':
       return new THREE.OctahedronGeometry(0.5, 0);

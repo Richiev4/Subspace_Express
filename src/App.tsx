@@ -1,5 +1,5 @@
-import { Compass, Cpu, Eye, EyeOff, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Compass, Cpu, Eye, EyeOff, Layers, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './audio/AudioEngine';
 import { buildAutoTimelineFromStructure } from './audio/audioStructureAnalyzer';
 import { AudioMarkerModal } from './components/AudioMarkerModal';
@@ -23,7 +23,10 @@ import { type BeatInterval } from './components/WaveformProgress';
 import {
   cloneTimelineEffectClip,
   createDefaultEnvironmentSettings,
+  EFFECT_TRACK_META,
   EFFECT_TRACK_ORDER,
+  getActiveEffectLayers,
+  getEnabledClipPostFxKeys,
   resolveActiveEnvironment,
   VISUAL_STATE_META,
   type AudioCueMarker,
@@ -166,6 +169,10 @@ export default function App() {
   const [animationPaused, setAnimationPaused] = useState<boolean>(false);
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   const [showGpuIndicator, setShowGpuIndicator] = useState<boolean>(false);
+  const [showActiveEffects, setShowActiveEffects] = useState<boolean>(false);
+  const [newlyStartedEffects, setNewlyStartedEffects] = useState<string[]>([]);
+  const prevRunningEffectIdsRef = useRef<Set<string>>(new Set());
+  const newlyStartedTimersRef = useRef<Record<string, number>>({});
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [editingClipId, setEditingClipId] = useState<string | null>(null);
   const [customVectorModels, setCustomVectorModels] = useState<VectorModelDefinition[]>([]);
@@ -312,8 +319,212 @@ export default function App() {
   const activeEnvironment = resolveActiveEnvironment(journeyMode, visualState);
   const activeSensitivity = environmentSettings[activeEnvironment].sensitivity;
 
+  interface RunningEffectExtra {
+    id: string;
+    label: string;
+    dotClass: string;
+    textClass: string;
+  }
+
+  interface RunningEffectEntry {
+    id: string;
+    trackId?: string;
+    clipId?: string;
+    trackName?: string;
+    effectKey: EffectLayerKey;
+    extras: RunningEffectExtra[];
+  }
+
+  const runningEffects = useMemo<RunningEffectEntry[]>(() => {
+    if (cueMode === 'auto') {
+      return getActiveEffectLayers(environmentSettings[activeEnvironment].effects).map(
+        (effectKey) => ({
+          id: `auto:${effectKey}`,
+          effectKey,
+          extras: [],
+        }),
+      );
+    }
+
+    const pct =
+      track.duration > 0
+        ? Math.max(0, Math.min(100, (track.currentTime / track.duration) * 100))
+        : 0;
+    const entries: RunningEffectEntry[] = [];
+
+    for (let t = 0; t < tracks.length; t++) {
+      const lane = tracks[t];
+      if (lane.muted) continue;
+      for (let c = 0; c < effectClips.length; c++) {
+        const clip = effectClips[c];
+        if (clip.trackId !== lane.id || clip.muted) continue;
+        if (pct >= clip.start && (pct < clip.end || (clip.end >= 99.9 && pct <= 100))) {
+          const extras: RunningEffectExtra[] = [];
+          const seenExtraIds = new Set<string>();
+          const pushExtra = (extra: RunningEffectExtra) => {
+            if (!seenExtraIds.has(extra.id)) {
+              seenExtraIds.add(extra.id);
+              extras.push(extra);
+            }
+          };
+
+          for (const postFxKey of getEnabledClipPostFxKeys(clip.postFx)) {
+            const postMeta = EFFECT_TRACK_META[postFxKey];
+            pushExtra({
+              id: `postfx:${postFxKey}`,
+              label: postMeta.shortLabel,
+              dotClass: postMeta.dotClass,
+              textClass: postMeta.textClass,
+            });
+          }
+
+          if (
+            clip.effectKey === 'cityFlythrough' &&
+            clip.cityCompanionEffect &&
+            clip.cityCompanionEffect !== 'none'
+          ) {
+            const compMeta = EFFECT_TRACK_META[clip.cityCompanionEffect];
+            pushExtra({
+              id: `companion:${clip.cityCompanionEffect}`,
+              label: compMeta.shortLabel,
+              dotClass: compMeta.dotClass,
+              textClass: compMeta.textClass,
+            });
+          }
+
+          if (clip.effectKey === 'cityFlythrough' && clip.cityCloudSky) {
+            pushExtra({
+              id: 'toggle:cityCloudSky',
+              label: 'Cloud Sky',
+              dotClass: EFFECT_TRACK_META.cloudFlythrough.dotClass,
+              textClass: EFFECT_TRACK_META.cloudFlythrough.textClass,
+            });
+          }
+
+          if (clip.effectKey === 'cloudFlythrough' && clip.cloudCitySkyLink) {
+            pushExtra({
+              id: 'toggle:cloudCitySkyLink',
+              label: 'City Sky Link',
+              dotClass: EFFECT_TRACK_META.cityFlythrough.dotClass,
+              textClass: EFFECT_TRACK_META.cityFlythrough.textClass,
+            });
+          }
+
+          if (clip.effectKey === 'tunnel' && clip.tunnelWallRotation) {
+            pushExtra({
+              id: 'toggle:tunnelWallRotation',
+              label: 'Wall Spin',
+              dotClass: 'bg-cyan-300',
+              textClass: 'text-cyan-200',
+            });
+          }
+
+          if (clip.effectKey === 'plane3d' && clip.planeMirror) {
+            pushExtra({
+              id: 'toggle:planeMirror',
+              label: 'Mirror',
+              dotClass: 'bg-blue-300',
+              textClass: 'text-blue-200',
+            });
+          }
+
+          if (clip.effectKey === 'doomMaze' && clip.doomMazeWallColorCycle) {
+            pushExtra({
+              id: 'toggle:doomMazeWallColorCycle',
+              label: 'Colour Cycle',
+              dotClass: 'bg-amber-300',
+              textClass: 'text-amber-200',
+            });
+          }
+
+          if (clip.beatSync || clip.spikeBallBeatSync) {
+            pushExtra({
+              id: 'toggle:beatSync',
+              label: 'Beat Sync',
+              dotClass: 'bg-emerald-400',
+              textClass: 'text-emerald-200',
+            });
+          }
+
+          entries.push({
+            id: `track:${lane.id}:${clip.id}`,
+            trackId: lane.id,
+            clipId: clip.id,
+            trackName: lane.name,
+            effectKey: clip.effectKey,
+            extras,
+          });
+          break;
+        }
+      }
+    }
+
+    return entries;
+  }, [
+    activeEnvironment,
+    cueMode,
+    effectClips,
+    environmentSettings,
+    track.currentTime,
+    track.duration,
+    tracks,
+  ]);
+
+  useEffect(() => {
+    const prevSet = prevRunningEffectIdsRef.current;
+    const currentIds = runningEffects.map((entry) => entry.id);
+    const startedNow = currentIds.filter((id) => !prevSet.has(id));
+    const currentSet = new Set(currentIds);
+    prevRunningEffectIdsRef.current = currentSet;
+
+    // Immediately drop any effects that stopped running
+    setNewlyStartedEffects((prev) => {
+      const stillRunning = prev.filter((id) => currentSet.has(id));
+      if (startedNow.length === 0) {
+        return stillRunning.length === prev.length ? prev : stillRunning;
+      }
+      const next = [...stillRunning];
+      for (const id of startedNow) {
+        if (!next.includes(id)) next.push(id);
+      }
+      return next;
+    });
+
+    for (const id of startedNow) {
+      const existingTimer = newlyStartedTimersRef.current[id];
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+      }
+      newlyStartedTimersRef.current[id] = window.setTimeout(() => {
+        delete newlyStartedTimersRef.current[id];
+        setNewlyStartedEffects((prev) => prev.filter((k) => k !== id));
+      }, 1500);
+    }
+  }, [runningEffects]);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of Object.values(newlyStartedTimersRef.current)) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, []);
+
   const editingClip =
     editingClipId !== null ? effectClips.find((c) => c.id === editingClipId) ?? null : null;
+
+  const handleEditRunningEffect = useCallback(
+    (entry: RunningEffectEntry) => {
+      if (!entry.clipId) return;
+      if (entry.trackId) {
+        setSelectedTrackId(entry.trackId);
+        setSelectedTrackIds([entry.trackId]);
+      }
+      setDockCollapsed(false);
+      setEditingClipId((prev) => (!dockCollapsed && prev === entry.clipId ? null : entry.clipId!));
+    },
+    [dockCollapsed],
+  );
 
   useEffect(() => {
     audioEngine.setSensitivity(activeSensitivity);
@@ -1987,6 +2198,21 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setShowActiveEffects((prev) => !prev)}
+              aria-pressed={showActiveEffects}
+              title={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
+              aria-label={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
+              className={`hud-pill-surface min-w-10 min-h-10 p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+                showActiveEffects
+                  ? 'text-cyan-300 border border-cyan-400/60'
+                  : 'text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
+              }`}
+            >
+              <Layers className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowGpuIndicator((prev) => !prev)}
               aria-pressed={showGpuIndicator}
               title={showGpuIndicator ? 'Hide GPU Indicator' : 'Show GPU Indicator'}
@@ -2011,6 +2237,100 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {/* Live Running Effects Readout */}
+        {showActiveEffects && (
+          <div
+            aria-live="polite"
+            aria-label="Currently running effects"
+            className="pointer-events-auto self-end w-fit min-w-[170px] max-w-[260px] max-h-[45vh] overflow-y-auto hud-pill-surface rounded-xl border border-slate-700/60 p-2 flex flex-col gap-1 shrink-0"
+          >
+            {runningEffects.length === 0 ? (
+              <div className="px-1.5 py-0.5 text-[11px] font-medium text-slate-400">
+                No Active FX
+              </div>
+            ) : (
+              runningEffects.map((entry) => {
+                const meta = EFFECT_TRACK_META[entry.effectKey];
+                const isStarting = newlyStartedEffects.includes(entry.id);
+                const isEditing = Boolean(entry.clipId && editingClipId === entry.clipId && !dockCollapsed);
+                const isClickable = Boolean(entry.clipId);
+                const rowClassName = `w-full text-left rounded-lg px-2 py-1 border transition-all duration-300 ${
+                  isEditing
+                    ? 'border-cyan-400/90 bg-cyan-500/20 ring-1 ring-cyan-400/50'
+                    : isStarting
+                      ? 'border-cyan-300/90 bg-cyan-500/20 shadow-[0_0_12px_rgba(34,211,238,0.4)]'
+                      : isClickable
+                        ? 'border-slate-700/40 bg-slate-900/45 hover:border-cyan-400/60 hover:bg-slate-800/70 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cyan-300'
+                        : 'border-slate-700/40 bg-slate-900/45'
+                }`;
+                const content = (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                          {isStarting && (
+                            <span
+                              className={`absolute inline-flex h-full w-full rounded-sm opacity-80 animate-ping ${meta.dotClass}`}
+                            />
+                          )}
+                          <span className={`relative inline-flex h-2 w-2 rounded-sm ${meta.dotClass}`} />
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold tracking-wide truncate ${
+                            isStarting || isEditing ? 'text-white' : meta.textClass
+                          }`}
+                        >
+                          {meta.shortLabel}
+                        </span>
+                      </div>
+                      {entry.trackName && (
+                        <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                          {entry.trackName}
+                        </span>
+                      )}
+                    </div>
+
+                    {entry.extras.length > 0 && (
+                      <div className="mt-1 ml-1 pl-2 border-l border-slate-600/60 flex flex-col gap-0.5">
+                        {entry.extras.map((extra) => (
+                          <div key={extra.id} className="flex items-center gap-1.5 py-0.5">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${extra.dotClass}`}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className={`text-[10px] font-medium truncate ${extra.textClass}`}
+                            >
+                              {extra.label}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+
+                return isClickable ? (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => handleEditRunningEffect(entry)}
+                    aria-pressed={isEditing}
+                    title={`Click to edit ${meta.shortLabel}${entry.trackName ? ` (${entry.trackName})` : ''}`}
+                    className={rowClassName}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div key={entry.id} className={rowClassName}>
+                    {content}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
 
         {/* Error Toast if audio fails to load */}
         {errorMessage && (
