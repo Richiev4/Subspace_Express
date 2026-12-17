@@ -39,6 +39,7 @@ import {
   type Plane3dStyle,
   type SpikeBallStyle,
   type ThemeId,
+  type TimelineAudioMarker,
   type TimelineEffectClip,
   type TimelineTrack,
   type VectorModelDefinition,
@@ -674,6 +675,270 @@ export function buildDemoAudioSections(): AudioSection[] {
       energySlope: 0.1,
     },
   ];
+}
+
+/**
+ * Builds timeline markers for the built-in 16-bar Progressive Trance demo track:
+ * Breakdown, Buildup, Double-Beat snare roll accents, and Climax Drop.
+ */
+export function buildDemoTimelineAudioMarkers(
+  sections: AudioSection[] = buildDemoAudioSections(),
+): TimelineAudioMarker[] {
+  const markers: TimelineAudioMarker[] = [];
+  sections.forEach((sec, idx) => {
+    const prev = idx > 0 ? sections[idx - 1] : null;
+    if (sec.kind === 'breakdown' && sec.start > 0.3) {
+      markers.push({
+        id: `det-demo-break-${idx}`,
+        percent: round2(sec.start),
+        kind: 'breakdown',
+        label: 'Breakdown',
+        shortLabel: 'BREAK',
+      });
+    } else if (sec.kind === 'buildup' && sec.start > 0.3) {
+      markers.push({
+        id: `det-demo-build-${idx}`,
+        percent: round2(sec.start),
+        kind: 'buildup',
+        label: 'Buildup',
+        shortLabel: 'BUILD',
+      });
+    } else if (sec.kind === 'beat' && sec.start > 0.3) {
+      markers.push({
+        id: `det-demo-drop-${idx}`,
+        percent: round2(sec.start),
+        kind: 'drop',
+        label: prev?.kind === 'buildup' ? 'Beat Drop' : 'Beat In',
+        shortLabel: prev?.kind === 'buildup' ? 'DROP' : 'BEAT',
+      });
+    }
+  });
+
+  // Bar 14 double-beat snare roll & rapid fill leading into the bar 15 drop
+  markers.push(
+    {
+      id: 'det-demo-dbl-1',
+      percent: 87.5,
+      kind: 'doubleBeat',
+      label: 'Double Beat Roll',
+      shortLabel: '2×',
+    },
+    {
+      id: 'det-demo-dbl-2',
+      percent: 90.63,
+      kind: 'doubleBeat',
+      label: 'Double Beat Fill',
+      shortLabel: '2×',
+    },
+  );
+
+  return markers.sort((a, b) => a.percent - b.percent);
+}
+
+/**
+ * Extracts musical timeline markers from an AudioBuffer, detected beat grid, and song sections:
+ * Drops / Beat entries, Buildups, Breakdowns, Fade-Ins/Outs, and Double-Beat (half-beat / rapid fill) hits.
+ */
+export function detectTimelineAudioMarkers(
+  buffer: AudioBuffer,
+  beatMarkers: number[],
+  audioSections: AudioSection[],
+): TimelineAudioMarker[] {
+  const markers: TimelineAudioMarker[] = [];
+
+  // 1. Structural section boundary markers (Drops, Buildups, Breakdowns, Fades)
+  for (let i = 0; i < audioSections.length; i++) {
+    const sec = audioSections[i];
+    const prev = i > 0 ? audioSections[i - 1] : null;
+    const pct = round2(clamp(sec.start, 0, 100));
+
+    if (sec.kind === 'silence') continue;
+
+    if (sec.kind === 'beat') {
+      if (pct > 0.35) {
+        const isDrop = prev?.kind === 'buildup' || prev?.kind === 'breakdown';
+        markers.push({
+          id: `det-sec-${i}-drop`,
+          percent: pct,
+          kind: 'drop',
+          label: isDrop ? 'Beat Drop' : 'Beat Start',
+          shortLabel: isDrop ? 'DROP' : 'BEAT',
+        });
+      }
+    } else if (sec.kind === 'buildup') {
+      markers.push({
+        id: `det-sec-${i}-buildup`,
+        percent: pct,
+        kind: 'buildup',
+        label: 'Buildup',
+        shortLabel: 'BUILD',
+      });
+    } else if (sec.kind === 'breakdown') {
+      if (pct > 0.35) {
+        markers.push({
+          id: `det-sec-${i}-breakdown`,
+          percent: pct,
+          kind: 'breakdown',
+          label: 'Breakdown',
+          shortLabel: 'BREAK',
+        });
+      }
+    } else if (sec.kind === 'fadeIn') {
+      if (sec.end - sec.start >= 1.5) {
+        markers.push({
+          id: `det-sec-${i}-fadein`,
+          percent: pct,
+          kind: 'fadeIn',
+          label: 'Fade In',
+          shortLabel: 'FADE IN',
+        });
+      }
+    } else if (sec.kind === 'fadeOut') {
+      if (pct > 1 && sec.end - sec.start >= 1.5) {
+        markers.push({
+          id: `det-sec-${i}-fadeout`,
+          percent: pct,
+          kind: 'fadeOut',
+          label: 'Fade Out',
+          shortLabel: 'FADE OUT',
+        });
+      }
+    }
+  }
+
+  // 2. Double-beat / half-beat percussive fill detection between consecutive beats
+  const duration = buffer.duration;
+  const sampleRate = buffer.sampleRate;
+  const channelCount = buffer.numberOfChannels;
+  if (
+    beatMarkers.length >= 4 &&
+    Number.isFinite(duration) &&
+    duration >= 2 &&
+    sampleRate > 0 &&
+    channelCount > 0
+  ) {
+    const ch0 = buffer.getChannelData(0);
+    const ch1 = channelCount > 1 ? buffer.getChannelData(1) : null;
+    const totalSamples = buffer.length;
+
+    // 100 Hz envelope (10ms frames) to resolve crisp half-beat / double-kick / snare-roll transients
+    const frameRate = 100;
+    const hop = Math.max(1, Math.floor(sampleRate / frameRate));
+    const numFrames = Math.floor(totalSamples / hop);
+
+    if (numFrames >= 40) {
+      const lowEnv = new Float32Array(numFrames);
+      const fullEnv = new Float32Array(numFrames);
+      const stride = Math.max(1, Math.floor(hop / 48));
+      const lpAlpha = Math.min(1, (2 * Math.PI * 210) / (sampleRate / stride));
+      let lpState = 0;
+
+      for (let f = 0; f < numFrames; f++) {
+        const start = f * hop;
+        const end = Math.min(totalSamples, start + hop);
+        let lowSq = 0;
+        let fullSq = 0;
+        let count = 0;
+        for (let s = start; s < end; s += stride) {
+          const mono = ch1 ? (ch0[s] + ch1[s]) * 0.5 : ch0[s];
+          lpState += lpAlpha * (mono - lpState);
+          lowSq += lpState * lpState;
+          fullSq += mono * mono;
+          count++;
+        }
+        lowEnv[f] = count > 0 ? Math.sqrt(lowSq / count) : 0;
+        fullEnv[f] = count > 0 ? Math.sqrt(fullSq / count) : 0;
+      }
+
+      const onset = new Float32Array(numFrames);
+      for (let f = 1; f < numFrames; f++) {
+        const lowDiff = Math.max(0, lowEnv[f] - lowEnv[f - 1]);
+        const fullDiff = Math.max(0, fullEnv[f] - fullEnv[f - 1]);
+        onset[f] = lowDiff * 1.25 + fullDiff * 0.75;
+      }
+
+      const peakInRange = (f0: number, f1: number): { val: number; idx: number } => {
+        const lo = clamp(Math.floor(f0), 0, numFrames - 1);
+        const hi = clamp(Math.ceil(f1), lo, numFrames - 1);
+        let bestVal = 0;
+        let bestIdx = lo;
+        for (let f = lo; f <= hi; f++) {
+          if (onset[f] > bestVal) {
+            bestVal = onset[f];
+            bestIdx = f;
+          }
+        }
+        return { val: bestVal, idx: bestIdx };
+      };
+
+      const beatPeaks: number[] = [];
+      for (let b = 0; b < beatMarkers.length; b++) {
+        const centerFrame = (beatMarkers[b] / 100) * numFrames;
+        beatPeaks.push(peakInRange(centerFrame - 3, centerFrame + 3).val);
+      }
+
+      const refBeatPeak = Math.max(1e-4, percentile(beatPeaks, 0.78));
+      const candidates: { percent: number; score: number }[] = [];
+
+      for (let b = 0; b < beatMarkers.length - 1; b++) {
+        const b0 = beatMarkers[b];
+        const b1 = beatMarkers[b + 1];
+        const spanPct = b1 - b0;
+        if (spanPct <= 0.05) continue;
+
+        const f0 = (b0 / 100) * numFrames;
+        const f1 = (b1 / 100) * numFrames;
+        const beatSpanFrames = f1 - f0;
+        if (beatSpanFrames < 10) continue;
+
+        const mainBeatVal = Math.max(beatPeaks[b], beatPeaks[b + 1] ?? 0);
+        if (mainBeatVal < refBeatPeak * 0.32) continue;
+
+        // Inspect half-beat window (36%..64% between beats) for double-kick / snare-roll hits
+        const halfWin = peakInRange(f0 + beatSpanFrames * 0.36, f0 + beatSpanFrames * 0.64);
+        const quietBefore = peakInRange(f0 + beatSpanFrames * 0.18, f0 + beatSpanFrames * 0.3);
+        const quietAfter = peakInRange(f0 + beatSpanFrames * 0.7, f0 + beatSpanFrames * 0.82);
+        const localFloor = (quietBefore.val + quietAfter.val) * 0.5;
+
+        const threshold = Math.max(refBeatPeak * 0.56, mainBeatVal * 0.52);
+        if (halfWin.val >= threshold && halfWin.val >= localFloor * 1.45) {
+          const hitPct = round2(clamp((halfWin.idx / numFrames) * 100, 0, 100));
+          const tooCloseToSection = markers.some((m) => Math.abs(m.percent - hitPct) < 0.75);
+          if (!tooCloseToSection) {
+            candidates.push({
+              percent: hitPct,
+              score: halfWin.val / Math.max(refBeatPeak, 1e-4),
+            });
+          }
+        }
+      }
+
+      // Deduplicate closely spaced hits into clean double-beat accents (keep strongest, max 36)
+      const minSpacingPct = Math.max(0.85, (0.45 / duration) * 100);
+      const selected: { percent: number; score: number }[] = [];
+      const sortedByScore = [...candidates].sort((a, b) => b.score - a.score);
+      for (const cand of sortedByScore) {
+        if (selected.length >= 36) break;
+        if (selected.every((s) => Math.abs(s.percent - cand.percent) >= minSpacingPct)) {
+          selected.push(cand);
+        }
+      }
+
+      selected
+        .sort((a, b) => a.percent - b.percent)
+        .forEach((hit, idx) => {
+          markers.push({
+            id: `det-dbl-${idx}-${Math.round(hit.percent * 100)}`,
+            percent: hit.percent,
+            kind: 'doubleBeat',
+            label: 'Double Beat',
+            shortLabel: '2×',
+          });
+        });
+    }
+  }
+
+  return markers.sort((a, b) => a.percent - b.percent);
 }
 
 /**

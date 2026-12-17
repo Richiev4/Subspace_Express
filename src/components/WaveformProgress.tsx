@@ -9,8 +9,12 @@ import {
   isPostFxEffectKey,
   THEME_PALETTES,
   type AudioCueMarker,
+  type AudioSection,
+  type AudioSectionKind,
   type EffectLayerKey,
   type ThemeId,
+  type TimelineAudioMarker,
+  type TimelineAudioMarkerKind,
   type TimelineEffectClip,
   type TimelineTrack,
   type VisualCueMode,
@@ -18,7 +22,70 @@ import {
 } from '../types/visualizer';
 import { EffectPickerMenu } from './EffectPickerMenu';
 
-export type BeatInterval = 1 | 4 | 8 | 16 | 32;
+export type BeatInterval = 1 | 2 | 4 | 8 | 16 | 32;
+
+const DETECTED_MARKER_META: Record<
+  TimelineAudioMarkerKind,
+  {
+    badgeClass: string;
+    lineClass: string;
+    dotClass: string;
+    minimapClass: string;
+    guideColor: string;
+  }
+> = {
+  drop: {
+    badgeClass: 'bg-cyan-500/25 border-cyan-400/75 text-cyan-100 hover:bg-cyan-500/40',
+    lineClass: 'bg-cyan-400/45',
+    dotClass: 'bg-cyan-400',
+    minimapClass: 'bg-cyan-400/85',
+    guideColor: '#22d3ee',
+  },
+  doubleBeat: {
+    badgeClass: 'bg-rose-500/25 border-rose-400/75 text-rose-100 hover:bg-rose-500/40',
+    lineClass: 'bg-rose-400/40',
+    dotClass: 'bg-rose-400',
+    minimapClass: 'bg-rose-400/75',
+    guideColor: '#fb7185',
+  },
+  buildup: {
+    badgeClass: 'bg-orange-500/25 border-orange-400/75 text-orange-100 hover:bg-orange-500/40',
+    lineClass: 'bg-orange-400/50',
+    dotClass: 'bg-orange-400',
+    minimapClass: 'bg-orange-400/85',
+    guideColor: '#fb923c',
+  },
+  breakdown: {
+    badgeClass: 'bg-fuchsia-500/25 border-fuchsia-400/75 text-fuchsia-100 hover:bg-fuchsia-500/40',
+    lineClass: 'bg-fuchsia-400/45',
+    dotClass: 'bg-fuchsia-400',
+    minimapClass: 'bg-fuchsia-400/80',
+    guideColor: '#e879f9',
+  },
+  fadeIn: {
+    badgeClass: 'bg-emerald-500/25 border-emerald-400/75 text-emerald-100 hover:bg-emerald-500/40',
+    lineClass: 'bg-emerald-400/40',
+    dotClass: 'bg-emerald-400',
+    minimapClass: 'bg-emerald-400/75',
+    guideColor: '#34d399',
+  },
+  fadeOut: {
+    badgeClass: 'bg-indigo-500/25 border-indigo-400/75 text-indigo-100 hover:bg-indigo-500/40',
+    lineClass: 'bg-indigo-400/40',
+    dotClass: 'bg-indigo-400',
+    minimapClass: 'bg-indigo-400/75',
+    guideColor: '#818cf8',
+  },
+};
+
+const SECTION_WAVEFORM_TINT: Record<AudioSectionKind, string> = {
+  silence: 'rgba(15, 23, 42, 0.25)',
+  fadeIn: 'rgba(16, 185, 129, 0.08)',
+  beat: 'rgba(6, 182, 212, 0.06)',
+  breakdown: 'rgba(217, 70, 239, 0.09)',
+  buildup: 'rgba(249, 115, 22, 0.11)',
+  fadeOut: 'rgba(99, 102, 241, 0.08)',
+};
 
 interface WaveformProgressProps {
   peaks: number[];
@@ -26,6 +93,9 @@ interface WaveformProgressProps {
   isAnalyzing?: boolean;
   beatMarkers?: number[];
   cueMarkers?: AudioCueMarker[];
+  detectedMarkers?: TimelineAudioMarker[];
+  audioSections?: AudioSection[];
+  showDetectedMarkers?: boolean;
   beatInterval?: BeatInterval;
   snapToBeats?: boolean;
   currentTime: number;
@@ -571,6 +641,9 @@ export function WaveformProgress({
   isAnalyzing = false,
   beatMarkers = [],
   cueMarkers = [],
+  detectedMarkers = [],
+  audioSections = [],
+  showDetectedMarkers = true,
   beatInterval = 4,
   snapToBeats = true,
   currentTime,
@@ -627,9 +700,17 @@ export function WaveformProgress({
     [beatMarkers, beatInterval],
   );
 
+  const activeDetectedMarkers = useMemo(
+    () => (showDetectedMarkers ? detectedMarkers : []),
+    [detectedMarkers, showDetectedMarkers],
+  );
+
   const cueMarkerPercents = useMemo(
-    () => cueMarkers.map((m) => m.percent),
-    [cueMarkers],
+    () => [
+      ...cueMarkers.map((m) => m.percent),
+      ...activeDetectedMarkers.map((m) => m.percent),
+    ],
+    [cueMarkers, activeDetectedMarkers],
   );
 
   const seekSnapTargets = useMemo(
@@ -1084,6 +1165,20 @@ export function WaveformProgress({
 
       ctx.globalAlpha = 1;
 
+      // 2a. Subtle detected section background shading on the waveform
+      if (showDetectedMarkers && audioSections.length > 0 && hasDuration) {
+        for (const sec of audioSections) {
+          const sx0 = (sec.start / 100) * totalWidth - viewStartPx;
+          const sx1 = (sec.end / 100) * totalWidth - viewStartPx;
+          const clampedX0 = Math.max(0, sx0);
+          const clampedX1 = Math.min(cssWidth, sx1);
+          if (clampedX1 > clampedX0) {
+            ctx.fillStyle = SECTION_WAVEFORM_TINT[sec.kind] ?? 'transparent';
+            ctx.fillRect(clampedX0, 0, clampedX1 - clampedX0, cssHeight);
+          }
+        }
+      }
+
       // 2. Beat markers along the zoomed waveform timeline
       if (activeBeatMarkers.length > 0 && hasDuration) {
         const avgPxSpacing = totalWidth / activeBeatMarkers.length;
@@ -1134,6 +1229,7 @@ export function WaveformProgress({
     },
     [
       activeBeatMarkers,
+      audioSections,
       canvasSize,
       disabled,
       duration,
@@ -1141,6 +1237,7 @@ export function WaveformProgress({
       isAnalyzing,
       peaks,
       scrollLeft,
+      showDetectedMarkers,
       snapToBeats,
       theme,
       waveformEnvelope,
@@ -1582,6 +1679,18 @@ export function WaveformProgress({
               compactMobileHeaders ? 'w-12' : 'w-28'
             } sm:w-48 shrink-0 flex flex-col gap-1 transition-[width] duration-150`}
           >
+            {/* Detected Audio Event Markers Header Row */}
+            {duration > 0 && activeDetectedMarkers.length > 0 && (
+              <div className="h-5 px-1.5 rounded bg-slate-900/55 border border-slate-800/70 flex items-center justify-between gap-1 text-[9px] font-medium text-slate-400">
+                <span className={`${compactMobileHeaders ? 'hidden sm:inline' : 'truncate'}`}>
+                  Events
+                </span>
+                <span className="font-mono-tabular text-[9px] text-orange-300/85 ml-auto">
+                  {activeDetectedMarkers.length}
+                </span>
+              </div>
+            )}
+
             {/* NLE Track Headers */}
             <div
               ref={headersScrollRef}
@@ -1909,6 +2018,44 @@ export function WaveformProgress({
               style={{ width: zoom > 1 ? `${zoom * 100}%` : '100%' }}
               className="relative flex flex-col gap-1"
             >
+              {/* Detected Audio Event Marker Strip (Drops, Double Beats, Buildups, Breakdowns, Fades) */}
+              {duration > 0 && activeDetectedMarkers.length > 0 && (
+                <div
+                  aria-label="Detected audio event markers"
+                  className="relative w-full h-5 rounded bg-slate-900/70 border border-slate-800/80 overflow-hidden z-20"
+                >
+                  {activeDetectedMarkers.map((marker) => {
+                    const meta = DETECTED_MARKER_META[marker.kind];
+                    const markerSec = (marker.percent / 100) * duration;
+                    const compactDouble = marker.kind === 'doubleBeat' && zoom < 2;
+                    const edgeAlignClass =
+                      marker.percent < 2.5
+                        ? 'translate-x-0'
+                        : marker.percent > 97.5
+                          ? '-translate-x-full'
+                          : '-translate-x-1/2';
+                    return (
+                      <button
+                        key={marker.id}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!disabled) onSeek(marker.percent);
+                        }}
+                        title={`${marker.label} · ${formatTime(markerSec)} (Click to jump · Clips & playhead snap here)`}
+                        style={{ left: `${marker.percent}%` }}
+                        className={`absolute top-0.5 bottom-0.5 ${edgeAlignClass} inline-flex items-center gap-0.5 rounded border text-[8px] font-mono-tabular font-bold leading-none whitespace-nowrap cursor-pointer transition ${
+                          compactDouble ? 'px-1' : 'px-1.5'
+                        } ${meta.badgeClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dotClass}`} />
+                        {!compactDouble && <span>{marker.shortLabel}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* FX1..FXn: Generic NLE Effect Tracks */}
               {hasTracks && (
                 <div
@@ -2376,6 +2523,28 @@ export function WaveformProgress({
             </div>
           )}
 
+          {/* Detected Audio Event Vertical Guides across FX Lanes & Waveform */}
+          {duration > 0 && activeDetectedMarkers.length > 0 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-5 bottom-0 left-0 right-0 overflow-hidden z-10"
+            >
+              {activeDetectedMarkers.map((marker) => {
+                const meta = DETECTED_MARKER_META[marker.kind];
+                return (
+                  <div
+                    key={`det-guide-${marker.id}`}
+                    className={`absolute top-0 bottom-0 w-px ${meta.lineClass}`}
+                    style={{
+                      left: `${marker.percent}%`,
+                      opacity: marker.kind === 'doubleBeat' ? 0.55 : 0.85,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          )}
+
           {/* User Audio Cue Marker Pins & Vertical Guides */}
           {duration > 0 && cueMarkers.length > 0 && (
             <div
@@ -2396,13 +2565,34 @@ export function WaveformProgress({
           )}
 
           {/* Magnetic Edge Snap Alignment Guide */}
-          {activeEffectDrag && snapGuidePercent !== null && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 bottom-0 w-px bg-cyan-300 shadow-[0_0_6px_rgba(34,211,238,0.85)] z-30"
-              style={{ left: `${snapGuidePercent}%` }}
-            />
-          )}
+          {activeEffectDrag && snapGuidePercent !== null && (() => {
+            const snappedDetected = activeDetectedMarkers.find(
+              (m) => Math.abs(m.percent - snapGuidePercent) <= 0.08,
+            );
+            const snapColor = snappedDetected
+              ? DETECTED_MARKER_META[snappedDetected.kind].guideColor
+              : '#67e8f9';
+            return (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 bottom-0 w-px z-30"
+                style={{
+                  left: `${snapGuidePercent}%`,
+                  backgroundColor: snapColor,
+                  boxShadow: `0 0 8px ${snapColor}`,
+                }}
+              >
+                {snappedDetected && (
+                  <span
+                    className="absolute top-0.5 left-1 px-1 py-0.5 rounded bg-slate-950/95 border text-[8px] font-mono-tabular font-bold leading-none whitespace-nowrap"
+                    style={{ borderColor: snapColor, color: snapColor }}
+                  >
+                    {snappedDetected.shortLabel}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Continuous NLE Vertical Playhead Guide across all tracks */}
           {duration > 0 && hasTracks && (
@@ -2437,6 +2627,16 @@ export function WaveformProgress({
                   left: `${clip.start}%`,
                   width: `${Math.max(0.25, clip.end - clip.start)}%`,
                 }}
+              />
+            ))}
+
+            {/* Detected audio event markers on overview */}
+            {activeDetectedMarkers.map((marker) => (
+              <div
+                key={`mm-det-${marker.id}`}
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-0 bottom-0 w-px z-10 ${DETECTED_MARKER_META[marker.kind].minimapClass}`}
+                style={{ left: `${marker.percent}%` }}
               />
             ))}
 

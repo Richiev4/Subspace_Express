@@ -101,6 +101,22 @@ export interface AudioCueMarker {
   label?: string;
 }
 
+export type TimelineAudioMarkerKind =
+  | 'drop'
+  | 'doubleBeat'
+  | 'buildup'
+  | 'breakdown'
+  | 'fadeIn'
+  | 'fadeOut';
+
+export interface TimelineAudioMarker {
+  id: string;
+  percent: number;
+  kind: TimelineAudioMarkerKind;
+  label: string;
+  shortLabel: string;
+}
+
 export interface TrackStatus {
   sourceType: AudioSourceType;
   title: string;
@@ -114,6 +130,7 @@ export interface TrackStatus {
   beatMarkers?: number[];
   detectedBpm?: number;
   audioSections?: AudioSection[];
+  detectedMarkers?: TimelineAudioMarker[];
 }
 
 export type VisualCueMode = 'auto' | 'timeline';
@@ -3218,7 +3235,7 @@ export interface ProjectAutoTimelineConfig {
 
 export interface ProjectTimelineSettings {
   snapToBeats: boolean;
-  beatInterval: 1 | 4 | 8 | 16 | 32;
+  beatInterval: 1 | 2 | 4 | 8 | 16 | 32;
   zoom: number;
 }
 

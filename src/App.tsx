@@ -45,7 +45,7 @@ import {
 } from './types/visualizer';
 
 const MILKDROP_FAVOURITES_STORAGE_KEY = 'subspace_milkdrop_favourites';
-const VALID_BEAT_INTERVALS = new Set<BeatInterval>([1, 4, 8, 16, 32]);
+const VALID_BEAT_INTERVALS = new Set<BeatInterval>([1, 2, 4, 8, 16, 32]);
 const VALID_VIDEO_RESOLUTIONS = new Set<VideoExportResolution>([
   'viewport',
   '720p',
@@ -240,6 +240,7 @@ export default function App() {
     beatMarkers: [],
     detectedBpm: undefined,
     audioSections: undefined,
+    detectedMarkers: [],
   });
 
   useEffect(() => {
@@ -264,6 +265,7 @@ export default function App() {
         beatMarkers,
         detectedBpm,
         audioSections,
+        detectedMarkers,
       }) => {
         setShowWelcome(false);
         setErrorMessage(null);
@@ -280,9 +282,17 @@ export default function App() {
           beatMarkers: beatMarkers ?? [],
           detectedBpm,
           audioSections,
+          detectedMarkers: detectedMarkers ?? [],
         }));
       },
-      onWaveformReady: (peaks, beatMarkers, detectedBpm, waveformEnvelope, audioSections) => {
+      onWaveformReady: (
+        peaks,
+        beatMarkers,
+        detectedBpm,
+        waveformEnvelope,
+        audioSections,
+        detectedMarkers,
+      ) => {
         setTrack((prev) => ({
           ...prev,
           waveformPeaks: peaks,
@@ -291,6 +301,7 @@ export default function App() {
           beatMarkers: beatMarkers ?? [],
           detectedBpm,
           audioSections: audioSections ?? prev.audioSections,
+          detectedMarkers: detectedMarkers ?? prev.detectedMarkers,
         }));
       },
       onTimeUpdate: (currentTime, duration) => {

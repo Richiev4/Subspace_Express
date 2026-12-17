@@ -4,6 +4,7 @@ import type {
   AudioSourceType,
   EffectLayerKey,
   JourneyMode,
+  TimelineAudioMarker,
   TimelineEffectClip,
   VisualCueMode,
   VisualState,
@@ -12,6 +13,8 @@ import type {
 import {
   analyzeAudioBufferStructure,
   buildDemoAudioSections,
+  buildDemoTimelineAudioMarkers,
+  detectTimelineAudioMarkers,
 } from './audioStructureAnalyzer';
 
 const WAVEFORM_BUCKET_COUNT = 140;
@@ -613,6 +616,7 @@ export interface AudioEngineCallbacks {
     beatMarkers?: number[];
     detectedBpm?: number;
     audioSections?: AudioSection[];
+    detectedMarkers?: TimelineAudioMarker[];
   }) => void;
   onWaveformReady?: (
     peaks: number[],
@@ -620,6 +624,7 @@ export interface AudioEngineCallbacks {
     detectedBpm?: number,
     waveformEnvelope?: WaveformEnvelope,
     audioSections?: AudioSection[],
+    detectedMarkers?: TimelineAudioMarker[],
   ) => void;
   onTimeUpdate?: (currentTime: number, duration: number) => void;
   onTrackEnded?: () => void;
@@ -1010,6 +1015,7 @@ export class AudioEngine {
       beatMarkers: [],
       detectedBpm: undefined,
       audioSections: undefined,
+      detectedMarkers: [],
     });
 
     void this.decodeAndEmitWaveform(file, ctx, loadToken);
@@ -1032,9 +1038,17 @@ export class AudioEngine {
       const envelope = extractWaveformEnvelope(audioBuffer, WAVEFORM_ENVELOPE_BUCKETS);
       const { beatMarkers, bpm } = extractBeatMarkers(audioBuffer);
       const audioSections = analyzeAudioBufferStructure(audioBuffer, beatMarkers, bpm);
+      const detectedMarkers = detectTimelineAudioMarkers(audioBuffer, beatMarkers, audioSections);
       this.beatMarkers = beatMarkers;
       this.detectedBpm = bpm;
-      this.callbacks.onWaveformReady?.(peaks, beatMarkers, bpm, envelope, audioSections);
+      this.callbacks.onWaveformReady?.(
+        peaks,
+        beatMarkers,
+        bpm,
+        envelope,
+        audioSections,
+        detectedMarkers,
+      );
     } catch {
       if (this.trackLoadToken !== loadToken) return;
       // Fallback subtle baseline if container format decodes in <audio> only
@@ -1044,6 +1058,7 @@ export class AudioEngine {
         undefined,
         undefined,
         undefined,
+        [],
       );
     }
   }
@@ -1060,6 +1075,7 @@ export class AudioEngine {
     const demoBeats = this.demoSynth.getBeatMarkers();
     const demoTempo = this.demoSynth.getTempo();
     const demoSections = buildDemoAudioSections();
+    const demoMarkers = buildDemoTimelineAudioMarkers(demoSections);
     this.beatMarkers = demoBeats;
     this.detectedBpm = demoTempo;
 
@@ -1074,6 +1090,7 @@ export class AudioEngine {
       beatMarkers: demoBeats,
       detectedBpm: demoTempo,
       audioSections: demoSections,
+      detectedMarkers: demoMarkers,
     });
 
     void this.demoSynth
@@ -1086,6 +1103,7 @@ export class AudioEngine {
             demoTempo,
             envelope,
             demoSections,
+            demoMarkers,
           );
         }
       })

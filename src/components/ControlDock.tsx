@@ -52,7 +52,7 @@ import { MiniTimeline } from './MiniTimeline';
 import { TimelineClipEditor } from './TimelineClipEditor';
 import { type BeatInterval, WaveformProgress } from './WaveformProgress';
 
-const BEAT_INTERVAL_OPTIONS: BeatInterval[] = [1, 4, 8, 16, 32];
+const BEAT_INTERVAL_OPTIONS: BeatInterval[] = [1, 2, 4, 8, 16, 32];
 
 interface ControlDockProps {
   audioEngine: AudioEngine;
@@ -221,6 +221,7 @@ export function ControlDock({
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [showDetectedMarkers, setShowDetectedMarkers] = useState(true);
   const layerMenuRef = useRef<HTMLDivElement | null>(null);
   const layerButtonRef = useRef<HTMLButtonElement | null>(null);
   const layerMenuPopupRef = useRef<HTMLDivElement | null>(null);
@@ -756,6 +757,34 @@ export function ControlDock({
                   ))}
                 </div>
 
+                {/* Detected Audio Event Markers (Drops, Double Beats, Buildups, Breakdowns) */}
+                <button
+                  type="button"
+                  aria-pressed={showDetectedMarkers}
+                  disabled={(track.detectedMarkers?.length ?? 0) === 0}
+                  onClick={() => setShowDetectedMarkers((prev) => !prev)}
+                  title={
+                    (track.detectedMarkers?.length ?? 0) > 0
+                      ? showDetectedMarkers
+                        ? 'Timeline audio markers (drops, double beats, buildups, breakdowns): ON — shown & magnetic snap active'
+                        : 'Timeline audio markers: OFF (click to show & snap to detected drops, double beats, buildups)'
+                      : 'Load or play a track to detect audio event markers'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-medium transition cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-cyan-300 ${
+                    showDetectedMarkers && (track.detectedMarkers?.length ?? 0) > 0
+                      ? 'bg-orange-500/20 border-orange-400/50 text-orange-200'
+                      : 'bg-slate-900/80 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Flag className="w-3 h-3" aria-hidden="true" />
+                  <span>Events</span>
+                  {(track.detectedMarkers?.length ?? 0) > 0 && (
+                    <span className="font-mono-tabular text-[10px] opacity-80">
+                      {track.detectedMarkers!.length}
+                    </span>
+                  )}
+                </button>
+
                 {/* Timeline Zoom Controls */}
                 <div
                   role="group"
@@ -1110,6 +1139,9 @@ export function ControlDock({
               isAnalyzing={track.isAnalyzingWaveform}
               beatMarkers={track.beatMarkers}
               cueMarkers={audioMarkers}
+              detectedMarkers={track.detectedMarkers}
+              audioSections={track.audioSections}
+              showDetectedMarkers={showDetectedMarkers}
               beatInterval={beatInterval}
               snapToBeats={snapToBeats}
               currentTime={track.currentTime}
