@@ -8,6 +8,7 @@ import {
   resolveRingMorphShapes,
   THEME_PALETTES,
   type AudioMetrics,
+  type CustomFractalImage,
   type EffectLayerOverridesMap,
   type PaletteConfig,
   type TunnelColorMode,
@@ -20,6 +21,7 @@ import {
 } from '../types/visualizer';
 import type { CityPathGuide } from './cityFlythroughSystem';
 import type { CloudPathGuide } from './cloudFlythroughSystem';
+import { BUILTIN_FRACTAL_IMAGES } from './imageWarpSystem';
 import type { Plane3dGroundGuide } from './plane3dSystem';
 import { createTunnelTextureSet, type TunnelTextureSet } from './proceduralTextures';
 
@@ -353,7 +355,7 @@ function applyTunnelExitFeather(
   isSolid: boolean,
 ): void {
   material.customProgramCacheKey = () =>
-    isSolid ? 'tunnel-exit-feather-v3-solid' : 'tunnel-exit-feather-v3-wire';
+    isSolid ? 'tunnel-exit-feather-v4-solid' : 'tunnel-exit-feather-v4-wire';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uExitCutU = uniforms.uExitCutU;
     shader.uniforms.uExitFeather = uniforms.uExitFeather;
@@ -417,7 +419,8 @@ function applyTunnelExitFeather(
         }
         float tunnelExitFade = 1.0 - smoothstep(max(0.0, uExitCutU - 0.16), uExitCutU, vTunnelU) * uExitFeather;
         float tunnelEntryFade = mix(1.0, smoothstep(0.0, 0.08, vTunnelU), uEntryFeather);
-        float tunnelEdgeFade = tunnelExitFade * tunnelEntryFade;
+        float tunnelFarFade = 1.0 - smoothstep(0.78, 0.995, vTunnelU);
+        float tunnelEdgeFade = tunnelExitFade * tunnelEntryFade * tunnelFarFade;
         diffuseColor.a *= tunnelEdgeFade;
         if (diffuseColor.a <= 0.002) discard;`,
       )
@@ -425,7 +428,8 @@ function applyTunnelExitFeather(
         '#include <opaque_fragment>',
         `float tunnelExitLightFade = 1.0 - smoothstep(max(0.0, uExitCutU - 0.16), uExitCutU, vTunnelU) * uExitFeather;
         float tunnelEntryLightFade = mix(1.0, smoothstep(0.0, 0.08, vTunnelU), uEntryFeather);
-        outgoingLight *= tunnelExitLightFade * tunnelEntryLightFade;
+        float tunnelFarLightFade = 1.0 - smoothstep(0.78, 0.995, vTunnelU);
+        outgoingLight *= tunnelExitLightFade * tunnelEntryLightFade * tunnelFarLightFade;
         #include <opaque_fragment>`,
       );
 
@@ -1554,6 +1558,7 @@ export interface TunnelSystem {
     tunnelEffects: VisualEffectsConfig;
     activeEffects: VisualEffectsConfig;
     clipOverrides?: EffectLayerOverridesMap;
+    customImages?: CustomFractalImage[];
     triggerReverseFlipped?: boolean;
     timelineSeeked?: boolean;
     reducedMotion: boolean;
@@ -1572,6 +1577,215 @@ export interface TunnelSystem {
     warpPortals: THREE.Object3D[];
   };
   dispose: () => void;
+}
+
+export interface TunnelImageTextureCache {
+  resolve: (
+    imageId: string | undefined,
+    customImages: CustomFractalImage[] | undefined,
+    repeatU: number,
+    repeatV: number,
+    mirror: boolean,
+  ) => THREE.Texture;
+  dispose: () => void;
+}
+
+function createTunnelBuiltinArtworkCanvas(
+  kind: 'julia' | 'mandelbrot' | 'burningShip',
+  size = 256,
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const maxIter = 56;
+
+  for (let py = 0; py < size; py++) {
+    const ny = (py / size) * 2 - 1;
+    for (let px = 0; px < size; px++) {
+      const nx = (px / size) * 2 - 1;
+      let zx = 0;
+      let zy = 0;
+      let cx = 0;
+      let cy = 0;
+
+      if (kind === 'julia') {
+        zx = nx * 1.48;
+        zy = ny * 1.48;
+        cx = -0.74543;
+        cy = 0.11301;
+      } else if (kind === 'mandelbrot') {
+        cx = -0.745 + nx * 0.14;
+        cy = 0.125 + ny * 0.14;
+      } else {
+        cx = -1.755 + nx * 0.08;
+        cy = -0.03 + ny * 0.08;
+      }
+
+      let iter = 0;
+      while (zx * zx + zy * zy <= 16 && iter < maxIter) {
+        if (kind === 'burningShip') {
+          const ax = Math.abs(zx);
+          const ay = Math.abs(zy);
+          const xTmp = ax * ax - ay * ay + cx;
+          zy = 2 * ax * ay + cy;
+          zx = xTmp;
+        } else {
+          const xTmp = zx * zx - zy * zy + cx;
+          zy = 2 * zx * zy + cy;
+          zx = xTmp;
+        }
+        iter++;
+      }
+
+      const off = (py * size + px) * 4;
+      if (iter >= maxIter) {
+        data[off] = 10;
+        data[off + 1] = 14;
+        data[off + 2] = 32;
+        data[off + 3] = 255;
+      } else {
+        const logZn = Math.log(zx * zx + zy * zy) / 2;
+        const nu = Math.log(Math.max(1e-6, logZn / Math.LN2)) / Math.LN2;
+        const smooth = iter + 1 - nu;
+        const t = smooth / maxIter;
+        const phase = t * Math.PI * 6;
+        if (kind === 'julia') {
+          data[off] = Math.round(128 + 127 * Math.sin(phase + 0.2));
+          data[off + 1] = Math.round(128 + 127 * Math.sin(phase + 2.1));
+          data[off + 2] = Math.round(148 + 107 * Math.sin(phase + 4.0));
+        } else if (kind === 'mandelbrot') {
+          data[off] = Math.round(128 + 127 * Math.sin(phase + 3.2));
+          data[off + 1] = Math.round(128 + 127 * Math.sin(phase + 1.0));
+          data[off + 2] = Math.round(140 + 115 * Math.sin(phase + 5.1));
+        } else {
+          data[off] = Math.round(145 + 110 * Math.sin(phase + 0.0));
+          data[off + 1] = Math.round(110 + 110 * Math.sin(phase + 1.4));
+          data[off + 2] = Math.round(95 + 110 * Math.sin(phase + 3.6));
+        }
+        data[off + 3] = 255;
+      }
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+/**
+ * Caches uploaded & built-in images as repeating Three.js textures configured for
+ * seamless interior tunnel wall mapping (sRGB color space, anisotropy, U/V repeat).
+ */
+export function createTunnelImageTextureCache(maxAnisotropy: number): TunnelImageTextureCache {
+  const builtinTextures = new Map<string, THREE.CanvasTexture>();
+  const customTextures = new Map<
+    string,
+    { texture: THREE.Texture; dataUrl: string; ready: boolean }
+  >();
+  const safeAnisotropy = Math.max(1, maxAnisotropy);
+
+  const getOrCreateBuiltin = (id: string): THREE.CanvasTexture => {
+    const entry = BUILTIN_FRACTAL_IMAGES.find((b) => b.id === id) ?? BUILTIN_FRACTAL_IMAGES[0];
+    const existing = builtinTextures.get(entry.id);
+    if (existing) return existing;
+    const canvas = createTunnelBuiltinArtworkCanvas(entry.kind, 256);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = safeAnisotropy;
+    tex.needsUpdate = true;
+    builtinTextures.set(entry.id, tex);
+    return tex;
+  };
+
+  const syncCustom = (customImages: CustomFractalImage[]): void => {
+    const validIds = new Set(customImages.map((img) => img.id));
+    for (const [id, rec] of customTextures.entries()) {
+      if (!validIds.has(id)) {
+        rec.texture.dispose();
+        customTextures.delete(id);
+      }
+    }
+    for (const img of customImages) {
+      const existing = customTextures.get(img.id);
+      if (existing && existing.dataUrl === img.dataUrl) continue;
+      if (existing) {
+        existing.texture.dispose();
+        customTextures.delete(img.id);
+      }
+      const texture = new THREE.Texture();
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.anisotropy = safeAnisotropy;
+      const record = { texture, dataUrl: img.dataUrl, ready: false };
+      customTextures.set(img.id, record);
+
+      const el = new Image();
+      el.onload = () => {
+        if (customTextures.get(img.id) !== record) return;
+        texture.image = el;
+        texture.needsUpdate = true;
+        record.ready = true;
+      };
+      el.src = img.dataUrl;
+    }
+  };
+
+  return {
+    resolve(imageId, customImages = [], repeatU, repeatV, mirror) {
+      syncCustom(customImages);
+      let tex: THREE.Texture | null = null;
+
+      if (imageId && imageId.startsWith('builtin:')) {
+        tex = getOrCreateBuiltin(imageId);
+      } else if (imageId) {
+        const rec = customTextures.get(imageId);
+        if (rec && rec.ready) {
+          tex = rec.texture;
+        }
+      }
+
+      if (!tex && customImages.length > 0) {
+        const firstRec = customTextures.get(customImages[0].id);
+        if (firstRec && firstRec.ready) {
+          tex = firstRec.texture;
+        }
+      }
+
+      if (!tex) {
+        tex = getOrCreateBuiltin(BUILTIN_FRACTAL_IMAGES[0].id);
+      }
+
+      const desiredWrap = mirror ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
+      if (tex.wrapS !== desiredWrap || tex.wrapT !== desiredWrap) {
+        tex.wrapS = desiredWrap;
+        tex.wrapT = desiredWrap;
+        tex.needsUpdate = true;
+      }
+      const safeU = Math.max(0.5, Math.min(32, repeatU));
+      const clampedV = Math.max(1, Math.min(16, repeatV));
+      const safeV = mirror
+        ? Math.max(2, Math.round(clampedV / 2) * 2)
+        : Math.max(1, Math.round(clampedV));
+      if (Math.abs(tex.repeat.x - safeU) > 1e-4 || Math.abs(tex.repeat.y - safeV) > 1e-4) {
+        tex.repeat.set(safeU, safeV);
+      }
+      return tex;
+    },
+
+    dispose() {
+      builtinTextures.forEach((tex) => tex.dispose());
+      builtinTextures.clear();
+      customTextures.forEach((rec) => rec.texture.dispose());
+      customTextures.clear();
+    },
+  };
 }
 
 /**
@@ -1644,15 +1858,20 @@ export function createTunnelSystem(
   const tunnelGeo = tunnelBuffer.geometry;
   tunnelBuffer.writeAll(activeProfile, headSegIndex);
 
-  const tunnelTextureSets: Record<TunnelTextureStyle, TunnelTextureSet> = {
+  const tunnelTextureSets: Record<'hex' | 'circuit' | 'carbon', TunnelTextureSet> = {
     hex: createTunnelTextureSet('hex', maxAnisotropy),
     circuit: createTunnelTextureSet('circuit', maxAnisotropy),
     carbon: createTunnelTextureSet('carbon', maxAnisotropy),
   };
+  const getProceduralTexSet = (style: TunnelTextureStyle): TunnelTextureSet =>
+    style === 'image' ? tunnelTextureSets.hex : tunnelTextureSets[style];
+  const tunnelImageCache = createTunnelImageTextureCache(maxAnisotropy);
   let activeTextureStyle: TunnelTextureStyle = initialTunnelEffects.tunnelTextureStyle;
   let activePortalTextureStyle: TunnelTextureStyle = initialUniverseEffects.tunnelTextureStyle;
-  let activeTexSet = tunnelTextureSets[activeTextureStyle];
-  let activePortalTexSet = tunnelTextureSets[activePortalTextureStyle];
+  let activeTexSet = getProceduralTexSet(activeTextureStyle);
+  let activePortalTexSet = getProceduralTexSet(activePortalTextureStyle);
+  let activeTunnelImageTex: THREE.Texture | null = null;
+  let activePortalImageTex: THREE.Texture | null = null;
 
   const tunnelExitUniforms = {
     uExitCutU: { value: 0.9 },
@@ -2616,6 +2835,7 @@ export function createTunnelSystem(
       tunnelEffects,
       activeEffects,
       clipOverrides,
+      customImages,
       triggerReverseFlipped,
       timelineSeeked,
       reducedMotion,
@@ -2810,29 +3030,81 @@ export function createTunnelSystem(
         }
       }
 
-      // Live-sync procedural texture style and solid vs wireframe materials
-      if (activeEffects.tunnelTextureStyle !== activeTextureStyle) {
-        activeTextureStyle = activeEffects.tunnelTextureStyle;
-        activeTexSet = tunnelTextureSets[activeTextureStyle];
-        tunnelSolidMat.map = activeTexSet.albedo;
-        tunnelSolidMat.emissiveMap = activeTexSet.emissive;
-        tunnelSolidMat.bumpMap = activeTexSet.bump;
-        tunnelSolidMat.roughnessMap = activeTexSet.roughness;
-        tunnelSolidMat.needsUpdate = true;
-      }
-      if (activeEffects.tunnelTextureStyle !== activePortalTextureStyle) {
-        activePortalTextureStyle = activeEffects.tunnelTextureStyle;
-        activePortalTexSet = tunnelTextureSets[activePortalTextureStyle];
-        for (let i = 0; i < candidatePortals.length; i++) {
-          const pMat = candidatePortals[i].solidTubeMat;
-          pMat.map = activePortalTexSet.albedo;
-          pMat.emissiveMap = activePortalTexSet.emissive;
-          pMat.needsUpdate = true;
+      // Live-sync procedural texture style or custom mapped wall image
+      const isImageWall = activeEffects.tunnelTextureStyle === 'image';
+      const activeImageClip = tunnelClip?.tunnelImageId !== undefined
+        ? tunnelClip
+        : portalsClip?.tunnelImageId !== undefined
+          ? portalsClip
+          : tunnelClip ?? portalsClip;
+      const desiredImageTex = isImageWall
+        ? tunnelImageCache.resolve(
+            activeImageClip?.tunnelImageId,
+            customImages,
+            activeImageClip?.tunnelImageRepeatU ?? 8,
+            activeImageClip?.tunnelImageRepeatV ?? 2,
+            activeImageClip?.tunnelImageMirror ?? true,
+          )
+        : null;
 
-          const oMat = candidatePortals[i].outerTubeMat;
-          oMat.map = activePortalTexSet.albedo;
-          oMat.emissiveMap = activePortalTexSet.emissive;
-          oMat.needsUpdate = true;
+      if (
+        activeEffects.tunnelTextureStyle !== activeTextureStyle ||
+        (isImageWall && desiredImageTex !== activeTunnelImageTex)
+      ) {
+        activeTextureStyle = activeEffects.tunnelTextureStyle;
+        if (isImageWall && desiredImageTex) {
+          activeTunnelImageTex = desiredImageTex;
+          tunnelSolidMat.map = desiredImageTex;
+          tunnelSolidMat.emissiveMap = desiredImageTex;
+          tunnelSolidMat.bumpMap = null;
+          tunnelSolidMat.roughnessMap = null;
+          tunnelSolidMat.metalness = 0.08;
+          tunnelSolidMat.roughness = 0.72;
+          tunnelSolidMat.needsUpdate = true;
+        } else {
+          activeTunnelImageTex = null;
+          activeTexSet = getProceduralTexSet(activeTextureStyle);
+          tunnelSolidMat.map = activeTexSet.albedo;
+          tunnelSolidMat.emissiveMap = activeTexSet.emissive;
+          tunnelSolidMat.bumpMap = activeTexSet.bump;
+          tunnelSolidMat.roughnessMap = activeTexSet.roughness;
+          tunnelSolidMat.metalness = 0.72;
+          tunnelSolidMat.roughness = 0.48;
+          tunnelSolidMat.needsUpdate = true;
+        }
+      }
+      if (
+        activeEffects.tunnelTextureStyle !== activePortalTextureStyle ||
+        (isImageWall && desiredImageTex !== activePortalImageTex)
+      ) {
+        activePortalTextureStyle = activeEffects.tunnelTextureStyle;
+        if (isImageWall && desiredImageTex) {
+          activePortalImageTex = desiredImageTex;
+          for (let i = 0; i < candidatePortals.length; i++) {
+            const pMat = candidatePortals[i].solidTubeMat;
+            pMat.map = desiredImageTex;
+            pMat.emissiveMap = desiredImageTex;
+            pMat.needsUpdate = true;
+
+            const oMat = candidatePortals[i].outerTubeMat;
+            oMat.map = desiredImageTex;
+            oMat.emissiveMap = desiredImageTex;
+            oMat.needsUpdate = true;
+          }
+        } else {
+          activePortalImageTex = null;
+          activePortalTexSet = getProceduralTexSet(activePortalTextureStyle);
+          for (let i = 0; i < candidatePortals.length; i++) {
+            const pMat = candidatePortals[i].solidTubeMat;
+            pMat.map = activePortalTexSet.albedo;
+            pMat.emissiveMap = activePortalTexSet.emissive;
+            pMat.needsUpdate = true;
+
+            const oMat = candidatePortals[i].outerTubeMat;
+            oMat.map = activePortalTexSet.albedo;
+            oMat.emissiveMap = activePortalTexSet.emissive;
+            oMat.needsUpdate = true;
+          }
         }
       }
 
@@ -2987,11 +3259,16 @@ export function createTunnelSystem(
             (isLocked ? 0.72 : 0.48) * portalFade * portalIntensity * inspectBoost,
           );
 
-          portal.solidTubeMat.emissive.copy(portalPrimaryColor);
+          if (activePortalImageTex) {
+            portal.solidTubeMat.emissive.setHex(0xffffff);
+            portal.outerTubeMat.emissive.setHex(0xffffff);
+          } else {
+            portal.solidTubeMat.emissive.copy(portalPrimaryColor);
+            portal.outerTubeMat.emissive.copy(portalPrimaryColor);
+          }
           portal.solidTubeMat.emissiveIntensity =
             (isLocked ? 1.7 : 1.05) * portalPulse * portalIntensity * inspectBoost;
           portal.solidTubeMat.opacity = Math.min(1, portalFade * portalIntensity);
-          portal.outerTubeMat.emissive.copy(portalPrimaryColor);
           portal.outerTubeMat.emissiveIntensity =
             (isLocked ? 1.35 : 0.85) * portalPulse * portalIntensity * inspectBoost;
           portal.outerTubeMat.opacity = Math.min(1, portalFade * 0.26 * portalIntensity);
@@ -3612,24 +3889,42 @@ export function createTunnelSystem(
       tunnelWireMat.color.copy(resolvedTunnelPrimary);
 
       if (wantTubeMesh && useSolidTunnelMat) {
-        const emissiveGain =
-          (0.95 + tunnelMetrics.bassEnergy * 1.15 * tunnelReactivity + tunnelDropFlash * 1.2) *
-          tunnelIntensity;
+        const imgBrightness = THREE.MathUtils.clamp(
+          tunnelClip?.tunnelImageBrightness ?? 1.0,
+          0.2,
+          2.5,
+        );
+        const emissiveGain = activeTunnelImageTex
+          ? (0.78 + tunnelMetrics.bassEnergy * 0.48 * tunnelReactivity + tunnelDropFlash * 0.65) *
+            imgBrightness *
+            tunnelIntensity
+          : (0.95 + tunnelMetrics.bassEnergy * 1.15 * tunnelReactivity + tunnelDropFlash * 1.2) *
+            tunnelIntensity;
         tunnelSolidMat.opacity = Math.min(0.98, tunnelFadeOpacity * 1.15 * tunnelIntensity);
         tunnelSolidMat.color.copy(resolvedWallBaseScratch);
-        tunnelSolidMat.emissive.copy(resolvedTunnelPrimary);
+        if (activeTunnelImageTex && colorMode === 'theme' && !tunnelClip?.tunnelPrimaryColor) {
+          tunnelSolidMat.emissive.setHex(0xffffff);
+        } else {
+          tunnelSolidMat.emissive.copy(resolvedTunnelPrimary);
+        }
         tunnelSolidMat.emissiveIntensity = emissiveGain;
         tunnelExitUniforms.uEmissiveGain.value = emissiveGain;
         if (isPlaying && !reducedMotion) {
           textureScrollU =
             (textureScrollU -
               delta * (0.28 + tunnelMetrics.bassEnergy * 0.45) * tunnelScrollSpeed * tunnelDir) %
-            1;
-          activeTexSet.albedo.offset.x = textureScrollU;
-          activeTexSet.emissive.offset.x = textureScrollU;
-          activeTexSet.bump.offset.x = textureScrollU;
-          activeTexSet.roughness.offset.x = textureScrollU;
-          if (activePortalTexSet !== activeTexSet) {
+            2;
+          if (activeTunnelImageTex) {
+            activeTunnelImageTex.offset.x = textureScrollU;
+          } else {
+            activeTexSet.albedo.offset.x = textureScrollU;
+            activeTexSet.emissive.offset.x = textureScrollU;
+            activeTexSet.bump.offset.x = textureScrollU;
+            activeTexSet.roughness.offset.x = textureScrollU;
+          }
+          if (activePortalImageTex && activePortalImageTex !== activeTunnelImageTex) {
+            activePortalImageTex.offset.x = textureScrollU;
+          } else if (!activePortalImageTex && activePortalTexSet !== activeTexSet) {
             activePortalTexSet.albedo.offset.x = textureScrollU;
             activePortalTexSet.emissive.offset.x = textureScrollU;
           }
@@ -3638,9 +3933,13 @@ export function createTunnelSystem(
         textureScrollU =
           (textureScrollU -
             delta * (0.28 + portalsMetrics.bassEnergy * 0.45) * tunnelScrollSpeed * tunnelDir) %
-          1;
-        activePortalTexSet.albedo.offset.x = textureScrollU;
-        activePortalTexSet.emissive.offset.x = textureScrollU;
+          2;
+        if (activePortalImageTex) {
+          activePortalImageTex.offset.x = textureScrollU;
+        } else {
+          activePortalTexSet.albedo.offset.x = textureScrollU;
+          activePortalTexSet.emissive.offset.x = textureScrollU;
+        }
       }
 
       const isExiting =
@@ -4063,6 +4362,7 @@ export function createTunnelSystem(
       tunnelWireMat.dispose();
       tunnelSolidMat.dispose();
       Object.values(tunnelTextureSets).forEach((set) => set.dispose());
+      tunnelImageCache.dispose();
       tunnelRingGeoPool.forEach((g) => g.dispose());
       ringMorphGeo.dispose();
       ringExtraGeos.triangle.dispose();

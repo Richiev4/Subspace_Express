@@ -215,7 +215,7 @@ export const VISUAL_STATE_META: Record<
 
 export type GpuTier = 'software' | 'low' | 'mid' | 'high';
 
-export type TunnelTextureStyle = 'hex' | 'circuit' | 'carbon';
+export type TunnelTextureStyle = 'hex' | 'circuit' | 'carbon' | 'image';
 
 export type ShockwaveShape = 'ring' | 'triangle' | 'diamond' | 'hexagon' | 'star';
 
@@ -1633,6 +1633,11 @@ export interface TimelineEffectClip {
   theme?: ThemeId;
   solidTunnel?: boolean;
   tunnelTextureStyle?: TunnelTextureStyle;
+  tunnelImageId?: string;
+  tunnelImageRepeatU?: number;
+  tunnelImageRepeatV?: number;
+  tunnelImageMirror?: boolean;
+  tunnelImageBrightness?: number;
   tunnelWallRotation?: boolean;
   tunnelWallRotationSpeed?: number;
   tunnelPathMode?: TunnelPathMode;
@@ -2014,6 +2019,11 @@ export interface EffectLayerRuntimeOverride {
   reactivity: number;
   beatSync?: boolean;
   theme?: ThemeId;
+  tunnelImageId?: string;
+  tunnelImageRepeatU?: number;
+  tunnelImageRepeatV?: number;
+  tunnelImageMirror?: boolean;
+  tunnelImageBrightness?: number;
   tunnelRoundness?: number;
   tunnelRadius?: number;
   tunnelFlightSpeed?: number;
@@ -2390,6 +2400,11 @@ export function hasClipCustomSettings(clip: TimelineEffectClip): boolean {
     clip.theme !== undefined ||
     clip.solidTunnel !== undefined ||
     clip.tunnelTextureStyle !== undefined ||
+    clip.tunnelImageId !== undefined ||
+    clip.tunnelImageRepeatU !== undefined ||
+    clip.tunnelImageRepeatV !== undefined ||
+    clip.tunnelImageMirror !== undefined ||
+    clip.tunnelImageBrightness !== undefined ||
     clip.tunnelWallRotation !== undefined ||
     clip.tunnelWallRotationSpeed !== undefined ||
     clip.tunnelPathMode !== undefined ||

@@ -869,15 +869,22 @@ export default function App() {
 
         if (targetClipId) {
           setEffectClips((prev) =>
-            prev.map((c) =>
-              c.id === targetClipId
-                ? {
-                    ...c,
-                    imageWarpImageId: firstImageId,
-                    imageWarpAutoCycle: imported.length > 1 ? true : c.imageWarpAutoCycle,
-                  }
-                : c,
-            ),
+            prev.map((c) => {
+              if (c.id !== targetClipId) return c;
+              if (c.effectKey === 'tunnel' || c.effectKey === 'warpPortals') {
+                return {
+                  ...c,
+                  solidTunnel: true,
+                  tunnelTextureStyle: 'image',
+                  tunnelImageId: firstImageId,
+                };
+              }
+              return {
+                ...c,
+                imageWarpImageId: firstImageId,
+                imageWarpAutoCycle: imported.length > 1 ? true : c.imageWarpAutoCycle,
+              };
+            }),
           );
         } else {
           setEffectClips((prevClips) => {
@@ -933,9 +940,14 @@ export default function App() {
   const handleDeleteFractalImage = useCallback((imageId: string) => {
     setCustomFractalImages((prev) => prev.filter((img) => img.id !== imageId));
     setEffectClips((prev) =>
-      prev.map((c) =>
-        c.imageWarpImageId === imageId ? { ...c, imageWarpImageId: undefined } : c,
-      ),
+      prev.map((c) => {
+        if (c.imageWarpImageId !== imageId && c.tunnelImageId !== imageId) return c;
+        return {
+          ...c,
+          ...(c.imageWarpImageId === imageId ? { imageWarpImageId: undefined } : {}),
+          ...(c.tunnelImageId === imageId ? { tunnelImageId: undefined } : {}),
+        };
+      }),
     );
   }, []);
 
@@ -2107,7 +2119,11 @@ export default function App() {
       if (imageFiles.length > 0) {
         void handleImportFractalImages(
           imageFiles,
-          editingClip?.effectKey === 'imageWarp' ? editingClip.id : undefined,
+          editingClip?.effectKey === 'imageWarp' ||
+            editingClip?.effectKey === 'tunnel' ||
+            editingClip?.effectKey === 'warpPortals'
+            ? editingClip.id
+            : undefined,
         );
         return;
       }

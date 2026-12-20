@@ -23,6 +23,7 @@ import { createImageWarpSystem } from '../graphics/imageWarpSystem';
 import { createNeonArtSystem } from '../graphics/neonArtSystem';
 import { createSpikeBallSystem } from '../graphics/spikeBallSystem';
 import { createTunnelTextureSet, type TunnelTextureSet } from '../graphics/proceduralTextures';
+import { createTunnelImageTextureCache } from '../graphics/tunnelSystem';
 import {
   buildCompositeVectorModel,
   resolveVectorModel,
@@ -52,7 +53,6 @@ import {
   type TunnelPathKeyframe,
   type TunnelPathMode,
   type TunnelRingShape,
-  type TunnelTextureStyle,
   type VectorModelDefinition,
   type VisualEffectsConfig,
 } from '../types/visualizer';
@@ -1663,11 +1663,14 @@ export function ClipMiniPreview({
     const camLight = new THREE.PointLight(0xffffff, 2.8, 120, 1.2);
     scene.add(camLight);
 
-    const texSets: Record<TunnelTextureStyle, TunnelTextureSet> = {
+    const texSets: Record<'hex' | 'circuit' | 'carbon', TunnelTextureSet> = {
       hex: createTunnelTextureSet('hex', 2),
       circuit: createTunnelTextureSet('circuit', 2),
       carbon: createTunnelTextureSet('carbon', 2),
     };
+    const tunnelImageCache = createTunnelImageTextureCache(2);
+    let lastPreviewSolidMap: THREE.Texture | null = texSets.hex.albedo;
+    let lastPreviewPortalMap: THREE.Texture | null = texSets.hex.albedo;
 
     const ringCount = TUBE_SEGS + 1;
     const ringStride = RADIAL_SEGS + 1;
@@ -1707,11 +1710,12 @@ export function ClipMiniPreview({
       uColorPhase: { value: 0.0 },
       uHueShift: { value: 0.0 },
       uEmissiveGain: { value: 1.45 },
+      uWindowStartU: { value: 0.0 },
     };
 
     const attachPreviewTunnelColorShader = (mat: THREE.Material, isSolid: boolean) => {
       mat.customProgramCacheKey = () =>
-        isSolid ? 'preview-tunnel-color-v1-solid' : 'preview-tunnel-color-v1-wire';
+        isSolid ? 'preview-tunnel-color-v2-solid' : 'preview-tunnel-color-v2-wire';
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uColorMode = previewColorUniforms.uColorMode;
         shader.uniforms.uPrimaryColor = previewColorUniforms.uPrimaryColor;
@@ -1719,17 +1723,21 @@ export function ClipMiniPreview({
         shader.uniforms.uColorPhase = previewColorUniforms.uColorPhase;
         shader.uniforms.uHueShift = previewColorUniforms.uHueShift;
         shader.uniforms.uEmissiveGain = previewColorUniforms.uEmissiveGain;
+        shader.uniforms.uWindowStartU = previewColorUniforms.uWindowStartU;
 
         shader.vertexShader = shader.vertexShader
           .replace(
             '#include <common>',
             `#include <common>
-            varying vec2 vPrevTunnelUv;`,
+            uniform float uWindowStartU;
+            varying vec2 vPrevTunnelUv;
+            varying float vPrevLocalU;`,
           )
           .replace(
             '#include <begin_vertex>',
             `#include <begin_vertex>
-            vPrevTunnelUv = uv;`,
+            vPrevTunnelUv = uv;
+            vPrevLocalU = uv.x - uWindowStartU;`,
           );
 
         let frag = shader.fragmentShader.replace(
@@ -1742,6 +1750,7 @@ export function ClipMiniPreview({
           uniform float uHueShift;
           uniform float uEmissiveGain;
           varying vec2 vPrevTunnelUv;
+          varying float vPrevLocalU;
           vec3 prevTunnelHueColor(float h) {
             vec3 k = vec3(1.0, 2.0 / 3.0, 1.0 / 3.0);
             vec3 p = abs(fract(vec3(h) + k) * 6.0 - 3.0);
@@ -1750,9 +1759,17 @@ export function ClipMiniPreview({
         );
 
         if (isSolid) {
-          frag = frag.replace(
-            '#include <emissivemap_fragment>',
-            `if (uColorMode > 0.5 && uColorMode < 1.5) {
+          frag = frag
+            .replace(
+              '#include <color_fragment>',
+              `#include <color_fragment>
+              float prevFarFade = 1.0 - smoothstep(0.76, 0.995, vPrevLocalU);
+              diffuseColor.a *= prevFarFade;
+              if (diffuseColor.a <= 0.002) discard;`,
+            )
+            .replace(
+              '#include <emissivemap_fragment>',
+              `if (uColorMode > 0.5 && uColorMode < 1.5) {
               float gradMix = 0.5 + 0.5 * sin((vPrevTunnelUv.x * 2.2 - uColorPhase) * 6.2831853 + vPrevTunnelUv.y * 3.14159265);
               totalEmissiveRadiance = mix(uPrimaryColor, uAccentColor, gradMix) * uEmissiveGain;
             } else if (uColorMode >= 1.5) {
@@ -1760,7 +1777,12 @@ export function ClipMiniPreview({
               totalEmissiveRadiance = rainbowCol * uEmissiveGain;
             }
             #include <emissivemap_fragment>`,
-          );
+            )
+            .replace(
+              '#include <opaque_fragment>',
+              `outgoingLight *= (1.0 - smoothstep(0.76, 0.995, vPrevLocalU));
+              #include <opaque_fragment>`,
+            );
         } else {
           frag = frag.replace(
             '#include <color_fragment>',
@@ -1770,7 +1792,8 @@ export function ClipMiniPreview({
               diffuseColor.rgb = mix(uPrimaryColor, uAccentColor, gradMix);
             } else if (uColorMode >= 1.5) {
               diffuseColor.rgb = prevTunnelHueColor(fract(vPrevTunnelUv.x * 1.15 - uColorPhase + vPrevTunnelUv.y * 0.25 + uHueShift));
-            }`,
+            }
+            diffuseColor.a *= (1.0 - smoothstep(0.76, 0.995, vPrevLocalU));`,
           );
         }
 
@@ -2346,7 +2369,7 @@ export function ClipMiniPreview({
             dt *
               0.35 *
               (c.effectKey === 'tunnel' ? scrollSpeed * tunnelDir * audioSpeedMult : 1.0)) %
-          1;
+          2;
       }
 
       // Resolve path settings (selected keyframe, looping keyframes, or clip defaults)
@@ -3127,15 +3150,46 @@ export function ClipMiniPreview({
         portalTubeMesh.material = solid ? portalSolidMat : portalWireMat;
         portalWireMat.color.setHex(pal.tunnelHex);
         portalWireMat.opacity = Math.min(1, 0.72 * intensity);
-        portalSolidMat.map = texSets[texStyle].albedo;
-        portalSolidMat.emissiveMap = texSets[texStyle].emissive;
-        portalSolidMat.emissive.setHex(pal.tunnelHex);
+        if (texStyle === 'image') {
+          const imgTex = tunnelImageCache.resolve(
+            c.tunnelImageId,
+            customFractalImagesRef.current,
+            c.tunnelImageRepeatU ?? 8,
+            c.tunnelImageRepeatV ?? 2,
+            c.tunnelImageMirror ?? true,
+          );
+          if (lastPreviewPortalMap !== imgTex) {
+            portalSolidMat.map = imgTex;
+            portalSolidMat.emissiveMap = imgTex;
+            portalSolidMat.metalness = 0.08;
+            portalSolidMat.roughness = 0.72;
+            portalSolidMat.needsUpdate = true;
+            lastPreviewPortalMap = imgTex;
+          }
+          portalSolidMat.emissive.setHex(0xffffff);
+          imgTex.offset.x = texScroll;
+        } else {
+          const procSet = texSets[texStyle];
+          if (lastPreviewPortalMap !== procSet.albedo) {
+            portalSolidMat.map = procSet.albedo;
+            portalSolidMat.emissiveMap = procSet.emissive;
+            portalSolidMat.metalness = 0.7;
+            portalSolidMat.roughness = 0.45;
+            portalSolidMat.needsUpdate = true;
+            lastPreviewPortalMap = procSet.albedo;
+          }
+          portalSolidMat.emissive.setHex(pal.tunnelHex);
+          procSet.albedo.offset.x = texScroll;
+          procSet.emissive.offset.x = texScroll;
+        }
         const portalBass = hasLiveAudio
           ? metrics.bassEnergy * 0.85
           : 0.35 * Math.sin(elapsed * 3.5);
-        portalSolidMat.emissiveIntensity = (1.15 + portalBass * reactivity) * intensity;
-        texSets[texStyle].albedo.offset.x = texScroll;
-        texSets[texStyle].emissive.offset.x = texScroll;
+        const portalImgBrightness = Math.max(0.2, Math.min(2.5, c.tunnelImageBrightness ?? 1.0));
+        portalSolidMat.emissiveIntensity =
+          texStyle === 'image'
+            ? (0.85 + portalBass * 0.45 * reactivity) * portalImgBrightness * intensity
+            : (1.15 + portalBass * reactivity) * intensity;
 
         portalGroup.position.set(
           Math.sin(elapsed * 0.9) * 2.4 * pFloat,
@@ -3272,19 +3326,56 @@ export function ClipMiniPreview({
           normAttr.needsUpdate = true;
           uvAttr.needsUpdate = true;
 
-          const emissiveGain = (1.0 + previewTunnelBeat * reactivity) * intensity;
+          const isImgTunnel = texStyle === 'image';
+          const imgBrightness = Math.max(0.2, Math.min(2.5, c.tunnelImageBrightness ?? 1.0));
+          const emissiveGain = isImgTunnel
+            ? (0.78 + previewTunnelBeat * 0.48 * reactivity) * imgBrightness * intensity
+            : (1.0 + previewTunnelBeat * reactivity) * intensity;
           tunnelMesh.material = solid ? solidMat : wireMat;
           wireMat.color.copy(primaryCol);
           wireMat.opacity = Math.min(1, 0.72 * intensity);
-          solidMat.map = texSets[texStyle].albedo;
-          solidMat.emissiveMap = texSets[texStyle].emissive;
-          solidMat.color.copy(wallBaseCol);
-          solidMat.emissive.copy(primaryCol);
+          previewColorUniforms.uWindowStartU.value = baseSegStep / TUBE_SPAN;
+          if (isImgTunnel) {
+            const imgTex = tunnelImageCache.resolve(
+              c.tunnelImageId,
+              customFractalImagesRef.current,
+              c.tunnelImageRepeatU ?? 8,
+              c.tunnelImageRepeatV ?? 2,
+              c.tunnelImageMirror ?? true,
+            );
+            if (lastPreviewSolidMap !== imgTex) {
+              solidMat.map = imgTex;
+              solidMat.emissiveMap = imgTex;
+              solidMat.metalness = 0.08;
+              solidMat.roughness = 0.72;
+              solidMat.needsUpdate = true;
+              lastPreviewSolidMap = imgTex;
+            }
+            solidMat.color.copy(wallBaseCol);
+            if (tColorMode === 'theme' && !c.tunnelPrimaryColor) {
+              solidMat.emissive.setHex(0xffffff);
+            } else {
+              solidMat.emissive.copy(primaryCol);
+            }
+            imgTex.offset.x = texScroll;
+          } else {
+            const procSet = texSets[texStyle];
+            if (lastPreviewSolidMap !== procSet.albedo) {
+              solidMat.map = procSet.albedo;
+              solidMat.emissiveMap = procSet.emissive;
+              solidMat.metalness = 0.7;
+              solidMat.roughness = 0.45;
+              solidMat.needsUpdate = true;
+              lastPreviewSolidMap = procSet.albedo;
+            }
+            solidMat.color.copy(wallBaseCol);
+            solidMat.emissive.copy(primaryCol);
+            procSet.albedo.offset.x = texScroll;
+            procSet.emissive.offset.x = texScroll;
+          }
           solidMat.emissiveIntensity = emissiveGain;
           previewColorUniforms.uEmissiveGain.value = emissiveGain;
           solidMat.opacity = Math.min(0.98, 0.92 * intensity);
-          texSets[texStyle].albedo.offset.x = texScroll;
-          texSets[texStyle].emissive.offset.x = texScroll;
         }
 
         const resolveConcretePreviewShape = (
@@ -3411,6 +3502,7 @@ export function ClipMiniPreview({
       imageWarpPreviewSystem.dispose();
       neonArtPreviewSystem.dispose();
       Object.values(texSets).forEach((s) => s.dispose());
+      tunnelImageCache.dispose();
       renderer.dispose();
       host.innerHTML = '';
     };

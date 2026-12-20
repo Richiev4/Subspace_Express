@@ -1232,8 +1232,249 @@ export function TimelineClipEditor({
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateClip(editingClip.id, {
+                    solidTunnel: true,
+                    tunnelTextureStyle: 'image',
+                    tunnelImageMirror: editingClip.tunnelImageMirror ?? true,
+                    tunnelImageId:
+                      editingClip.tunnelImageId ??
+                      customFractalImages[0]?.id ??
+                      BUILTIN_FRACTAL_IMAGES[0].id,
+                  })
+                }
+                className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                  editingClip.solidTunnel === true &&
+                  editingClip.tunnelTextureStyle === 'image'
+                    ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                Image
+              </button>
             </div>
           )}
+
+          {/* Tunnel Wall Image Picker & Mapping Controls */}
+          {supportsSurface &&
+            editingClip.solidTunnel === true &&
+            editingClip.tunnelTextureStyle === 'image' && (() => {
+              const activeTunnelImgId =
+                editingClip.tunnelImageId ??
+                customFractalImages[0]?.id ??
+                BUILTIN_FRACTAL_IMAGES[0].id;
+              return (
+                <div className="w-full bg-slate-950/60 border border-cyan-500/25 rounded-lg p-2.5 flex flex-col gap-2">
+                  <input
+                    ref={fractalImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files.length > 0 && onImportFractalImages) {
+                        onImportFractalImages(e.target.files, editingClip.id);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-cyan-200">
+                        Tunnel Wall Image
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {customFractalImages.length > 0
+                          ? `${customFractalImages.length} uploaded · select an image or drop one on canvas`
+                          : 'Upload PNG/JPG/WebP or pick a built-in artwork'}
+                      </span>
+                    </div>
+
+                    {onImportFractalImages && (
+                      <button
+                        type="button"
+                        onClick={() => fractalImageInputRef.current?.click()}
+                        className="px-2.5 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-[11px] font-medium text-cyan-100 flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        Upload Image
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {customFractalImages.map((img) => {
+                      const selected = activeTunnelImgId === img.id;
+                      return (
+                        <div
+                          key={img.id}
+                          className={`relative group shrink-0 w-24 rounded-lg overflow-hidden border transition ${
+                            selected
+                              ? 'border-cyan-400 ring-1 ring-cyan-400/50 bg-cyan-950/40'
+                              : 'border-slate-700/70 hover:border-slate-500 bg-slate-900/70'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateClip(editingClip.id, {
+                                solidTunnel: true,
+                                tunnelTextureStyle: 'image',
+                                tunnelImageId: img.id,
+                              })
+                            }
+                            className="w-full text-left cursor-pointer block"
+                            title={`Map "${img.name}" (${img.width}×${img.height}) onto tunnel walls`}
+                          >
+                            <img
+                              src={img.dataUrl}
+                              alt={img.name}
+                              className="w-full h-12 object-cover bg-slate-950"
+                            />
+                            <div className="px-1.5 py-0.5 text-[10px] truncate text-slate-200">
+                              {img.name}
+                            </div>
+                          </button>
+                          {onDeleteFractalImage && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteFractalImage(img.id)}
+                              title={`Remove ${img.name}`}
+                              aria-label={`Remove ${img.name}`}
+                              className="absolute top-0.5 right-0.5 p-0.5 rounded bg-slate-950/80 text-slate-300 hover:text-rose-300 hover:bg-rose-950/90 opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                            >
+                              <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {BUILTIN_FRACTAL_IMAGES.map((entry) => {
+                      const selected = activeTunnelImgId === entry.id;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateClip(editingClip.id, {
+                              solidTunnel: true,
+                              tunnelTextureStyle: 'image',
+                              tunnelImageId: entry.id,
+                            })
+                          }
+                          className={`shrink-0 px-2.5 py-2 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between h-[68px] w-28 ${
+                            selected
+                              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                              : 'border-slate-700/70 bg-slate-900/70 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <span className="text-[9px] uppercase tracking-wider text-cyan-300/80 font-semibold">
+                            Built-in
+                          </span>
+                          <span className="text-[11px] font-medium leading-tight">
+                            {entry.name.replace(' (Built-in)', '')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <AnimatableSlider
+                      label="Length Tile"
+                      ariaLabel="Tunnel image repeat along length"
+                      paramKey="tunnelImageRepeatU"
+                      clip={editingClip}
+                      onUpdateClip={onUpdateClip}
+                      min={1}
+                      max={24}
+                      step={0.5}
+                      value={editingClip.tunnelImageRepeatU ?? 8}
+                      formatValue={(v) => `${v.toFixed(1)}×`}
+                      sliderWidthClass="w-20"
+                      valueWidthClass="w-10"
+                    />
+                    {(() => {
+                      const isMirrorEdges = editingClip.tunnelImageMirror !== false;
+                      const wrapStep = isMirrorEdges ? 2 : 1;
+                      const rawWrap = editingClip.tunnelImageRepeatV ?? 2;
+                      const displayWrap = isMirrorEdges
+                        ? Math.max(2, Math.round(rawWrap / 2) * 2)
+                        : Math.max(1, Math.round(rawWrap));
+                      return (
+                        <>
+                          <AnimatableSlider
+                            label="Wrap Tile"
+                            ariaLabel="Tunnel image repeat around walls"
+                            paramKey="tunnelImageRepeatV"
+                            clip={editingClip}
+                            onUpdateClip={onUpdateClip}
+                            min={wrapStep}
+                            max={8}
+                            step={wrapStep}
+                            value={displayWrap}
+                            formatValue={(v) => `${Math.round(v)}×`}
+                            sliderWidthClass="w-20"
+                            valueWidthClass="w-8"
+                          />
+                          <AnimatableSlider
+                            label="Brightness"
+                            ariaLabel="Tunnel image wall brightness"
+                            paramKey="tunnelImageBrightness"
+                            clip={editingClip}
+                            onUpdateClip={onUpdateClip}
+                            min={0.2}
+                            max={2.5}
+                            step={0.05}
+                            value={editingClip.tunnelImageBrightness ?? 1.0}
+                            formatValue={(v) => `${Math.round(v * 100)}%`}
+                            sliderWidthClass="w-20"
+                            valueWidthClass="w-10"
+                          />
+                          <div
+                            role="group"
+                            aria-label="Tunnel image edge wrapping mode"
+                            className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                          >
+                            <span className="text-[11px] text-slate-400 pl-1.5 pr-0.5">Edges</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(editingClip.id, { tunnelImageMirror: true })
+                              }
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                isMirrorEdges
+                                  ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                              }`}
+                            >
+                              Mirror
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(editingClip.id, { tunnelImageMirror: false })
+                              }
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                !isMirrorEdges
+                                  ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                              }`}
+                            >
+                              Tile
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+              );
+            })()}
 
           {/* Wall Rotation & Speed for Tunnel Walls Clips */}
           {isTunnelClip && (
