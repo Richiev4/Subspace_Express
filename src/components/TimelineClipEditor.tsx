@@ -179,7 +179,7 @@ import {
   type CityPulseBeats,
   type CityCompanionEffect,
 } from '../types/visualizer';
-import { AnimatableSlider } from './AnimatableSlider';
+import { AnimatableSlider, ClipKeyframeContext } from './AnimatableSlider';
 import { ClipMiniPreview } from './ClipMiniPreview';
 
 interface TimelineClipEditorProps {
@@ -317,6 +317,7 @@ export function TimelineClipEditor({
   });
   const milkdropFavouriteIds = controlledMilkdropFavouriteIds ?? localMilkdropFavouriteIds;
   const [selectedKfId, setSelectedKfId] = useState<string | null>(null);
+  const [selectedParamKfTime, setSelectedParamKfTime] = useState<number | null>(null);
   const [draggingKfId, setDraggingKfId] = useState<string | null>(null);
   const [kfZoom, setKfZoom] = useState<number>(1);
   const [isDrawingBobPath, setIsDrawingBobPath] = useState(false);
@@ -458,6 +459,20 @@ export function TimelineClipEditor({
       ensureGoogleFontLoaded(editingClip.scrollerFont);
     }
   }, [editingClip?.effectKey, editingClip?.scrollerFont]);
+
+  useEffect(() => {
+    setSelectedParamKfTime(null);
+  }, [editingClip?.id]);
+
+  const kfContextValue = useMemo(
+    () => ({
+      currentTime,
+      trackDuration,
+      onSeek,
+      onSelectParamKeyframeTime: setSelectedParamKfTime,
+    }),
+    [currentTime, trackDuration, onSeek],
+  );
 
   if (!editingClip) {
     return null;
@@ -668,10 +683,12 @@ export function TimelineClipEditor({
             defaultTheme={defaultTheme}
             defaultTunnelEffects={defaultTunnelEffects}
             selectedKeyframe={activeTunnelKf}
+            selectedParamKeyframeTime={selectedParamKfTime}
             customVectorModels={customVectorModels}
             customMilkdropPresets={customMilkdropPresets}
             customFractalImages={customFractalImages}
           />
+          <ClipKeyframeContext.Provider value={kfContextValue}>
           <div className="flex-1 min-w-0 w-full flex flex-wrap items-center gap-3">
           {/* Intensity */}
           <AnimatableSlider
@@ -10358,142 +10375,118 @@ export function TimelineClipEditor({
                       </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Strength</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (100%)"
-                          min={0.1}
-                          max={2.5}
-                          step={0.05}
-                          value={clipPostFx.bloomGlow.intensity ?? 1.0}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                intensity: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                intensity: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-amber-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-amber-200 w-8 text-right">
-                          {Math.round((clipPostFx.bloomGlow.intensity ?? 1.0) * 100)}%
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Threshold</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (0.65)"
-                          min={0.0}
-                          max={1.0}
-                          step={0.02}
-                          value={clipPostFx.bloomGlow.bloomThreshold ?? 0.65}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                bloomThreshold: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                bloomThreshold: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-amber-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-amber-200 w-8 text-right">
-                          {(clipPostFx.bloomGlow.bloomThreshold ?? 0.65).toFixed(2)}
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Radius</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (0.42)"
-                          min={0.05}
-                          max={1.0}
-                          step={0.02}
-                          value={clipPostFx.bloomGlow.bloomRadius ?? 0.42}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                bloomRadius: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                bloomRadius: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-amber-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-amber-200 w-8 text-right">
-                          {(clipPostFx.bloomGlow.bloomRadius ?? 0.42).toFixed(2)}
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">React</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (1.0x)"
-                          min={0.0}
-                          max={2.0}
-                          step={0.05}
-                          value={clipPostFx.bloomGlow.reactivity ?? 1.0}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                reactivity: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              bloomGlow: {
-                                ...clipPostFx.bloomGlow!,
-                                reactivity: undefined,
-                              },
-                            });
-                          }}
-                          className="w-16 accent-amber-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-amber-200 w-7 text-right">
-                          {(clipPostFx.bloomGlow.reactivity ?? 1.0).toFixed(1)}x
-                        </span>
-                      </label>
+                      <AnimatableSlider
+                        label="Strength"
+                        ariaLabel="Clip Bloom strength"
+                        paramKey="postFx.bloomGlow.intensity"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.1}
+                        max={2.5}
+                        step={0.05}
+                        value={clipPostFx.bloomGlow.intensity ?? 1.0}
+                        defaultValue={1.0}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, intensity: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, intensity: undefined },
+                          })
+                        }
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                        accentClass="text-amber-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="Threshold"
+                        ariaLabel="Clip Bloom threshold"
+                        paramKey="postFx.bloomGlow.bloomThreshold"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={1.0}
+                        step={0.02}
+                        value={clipPostFx.bloomGlow.bloomThreshold ?? 0.65}
+                        defaultValue={0.65}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, bloomThreshold: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, bloomThreshold: undefined },
+                          })
+                        }
+                        formatValue={(v) => v.toFixed(2)}
+                        accentClass="text-amber-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="Radius"
+                        ariaLabel="Clip Bloom radius"
+                        paramKey="postFx.bloomGlow.bloomRadius"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.05}
+                        max={1.0}
+                        step={0.02}
+                        value={clipPostFx.bloomGlow.bloomRadius ?? 0.42}
+                        defaultValue={0.42}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, bloomRadius: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, bloomRadius: undefined },
+                          })
+                        }
+                        formatValue={(v) => v.toFixed(2)}
+                        accentClass="text-amber-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="React"
+                        ariaLabel="Clip Bloom reactivity"
+                        paramKey="postFx.bloomGlow.reactivity"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={2.0}
+                        step={0.05}
+                        value={clipPostFx.bloomGlow.reactivity ?? 1.0}
+                        defaultValue={1.0}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, reactivity: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            bloomGlow: { ...clipPostFx.bloomGlow!, reactivity: undefined },
+                          })
+                        }
+                        formatValue={(v) => `${v.toFixed(1)}x`}
+                        accentClass="text-amber-200"
+                        sliderWidthClass="w-16"
+                        valueWidthClass="w-7"
+                      />
                     </div>
                   </div>
                 )}
@@ -10515,108 +10508,108 @@ export function TimelineClipEditor({
                       </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Amount</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (1.2x)"
-                          min={0.2}
-                          max={3.0}
-                          step={0.05}
-                          value={clipPostFx.warpAberration.aberrationAmount ?? 1.2}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              warpAberration: {
-                                ...clipPostFx.warpAberration!,
-                                aberrationAmount: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              warpAberration: {
-                                ...clipPostFx.warpAberration!,
-                                aberrationAmount: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-teal-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-teal-200 w-8 text-right">
-                          {(clipPostFx.warpAberration.aberrationAmount ?? 1.2).toFixed(1)}x
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Edge Blur</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (0%)"
-                          min={0.0}
-                          max={1.0}
-                          step={0.05}
-                          value={clipPostFx.warpAberration.aberrationEdgeBlur ?? 0.0}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              warpAberration: {
-                                ...clipPostFx.warpAberration!,
-                                aberrationEdgeBlur: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              warpAberration: {
-                                ...clipPostFx.warpAberration!,
-                                aberrationEdgeBlur: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-teal-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-teal-200 w-8 text-right">
-                          {Math.round((clipPostFx.warpAberration.aberrationEdgeBlur ?? 0.0) * 100)}%
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Vignette</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (40%)"
-                          min={0.0}
-                          max={1.5}
-                          step={0.05}
-                          value={clipPostFx.warpAberration.aberrationVignette ?? 0.4}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              warpAberration: {
-                                ...clipPostFx.warpAberration!,
-                                aberrationVignette: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              warpAberration: {
-                                ...clipPostFx.warpAberration!,
-                                aberrationVignette: undefined,
-                              },
-                            });
-                          }}
-                          className="w-16 accent-teal-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-teal-200 w-8 text-right">
-                          {Math.round((clipPostFx.warpAberration.aberrationVignette ?? 0.4) * 100)}%
-                        </span>
-                      </label>
+                      <AnimatableSlider
+                        label="Amount"
+                        ariaLabel="Clip Warp Aberration amount"
+                        paramKey="postFx.warpAberration.aberrationAmount"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.2}
+                        max={3.0}
+                        step={0.05}
+                        value={clipPostFx.warpAberration.aberrationAmount ?? 1.2}
+                        defaultValue={1.2}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            warpAberration: {
+                              ...clipPostFx.warpAberration!,
+                              aberrationAmount: nextVal,
+                            },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            warpAberration: {
+                              ...clipPostFx.warpAberration!,
+                              aberrationAmount: undefined,
+                            },
+                          })
+                        }
+                        formatValue={(v) => `${v.toFixed(1)}x`}
+                        accentClass="text-teal-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="Edge Blur"
+                        ariaLabel="Clip Warp Aberration edge blur"
+                        paramKey="postFx.warpAberration.aberrationEdgeBlur"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={1.0}
+                        step={0.05}
+                        value={clipPostFx.warpAberration.aberrationEdgeBlur ?? 0.0}
+                        defaultValue={0.0}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            warpAberration: {
+                              ...clipPostFx.warpAberration!,
+                              aberrationEdgeBlur: nextVal,
+                            },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            warpAberration: {
+                              ...clipPostFx.warpAberration!,
+                              aberrationEdgeBlur: undefined,
+                            },
+                          })
+                        }
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                        accentClass="text-teal-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="Vignette"
+                        ariaLabel="Clip Warp Aberration vignette"
+                        paramKey="postFx.warpAberration.aberrationVignette"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={1.5}
+                        step={0.05}
+                        value={clipPostFx.warpAberration.aberrationVignette ?? 0.4}
+                        defaultValue={0.4}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            warpAberration: {
+                              ...clipPostFx.warpAberration!,
+                              aberrationVignette: nextVal,
+                            },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            warpAberration: {
+                              ...clipPostFx.warpAberration!,
+                              aberrationVignette: undefined,
+                            },
+                          })
+                        }
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                        accentClass="text-teal-200"
+                        sliderWidthClass="w-16"
+                        valueWidthClass="w-8"
+                      />
                       <div className="flex items-center gap-1 bg-slate-900/80 p-0.5 rounded-lg border border-slate-700/60">
                         <span className="text-[10px] text-slate-400 pl-1.5 pr-0.5">Drive</span>
                         {ABERRATION_DRIVE_OPTIONS.map((opt) => {
@@ -10666,142 +10659,118 @@ export function TimelineClipEditor({
                       </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Glitch</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (100%)"
-                          min={0.0}
-                          max={2.5}
-                          step={0.05}
-                          value={clipPostFx.crtGlitch.crtGlitchAmount ?? 1.0}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtGlitchAmount: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtGlitchAmount: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-rose-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-rose-200 w-8 text-right">
-                          {Math.round((clipPostFx.crtGlitch.crtGlitchAmount ?? 1.0) * 100)}%
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Scanlines</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (100%)"
-                          min={0.0}
-                          max={2.0}
-                          step={0.05}
-                          value={clipPostFx.crtGlitch.crtScanlines ?? 1.0}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtScanlines: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtScanlines: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-rose-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-rose-200 w-8 text-right">
-                          {Math.round((clipPostFx.crtGlitch.crtScanlines ?? 1.0) * 100)}%
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">RGB Split</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (1.0x)"
-                          min={0.0}
-                          max={2.5}
-                          step={0.05}
-                          value={clipPostFx.crtGlitch.crtRgbShift ?? 1.0}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtRgbShift: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtRgbShift: undefined,
-                              },
-                            });
-                          }}
-                          className="w-20 accent-rose-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-rose-200 w-8 text-right">
-                          {(clipPostFx.crtGlitch.crtRgbShift ?? 1.0).toFixed(1)}x
-                        </span>
-                      </label>
-                      <label className="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-700/60">
-                        <span className="text-slate-400">Curve</span>
-                        <input
-                          type="range"
-                          title="Double-click to reset to default (35%)"
-                          min={0.0}
-                          max={1.0}
-                          step={0.05}
-                          value={clipPostFx.crtGlitch.crtCurvature ?? 0.35}
-                          onChange={(e) =>
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtCurvature: parseFloat(e.target.value),
-                              },
-                            })
-                          }
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            updateClipPostFx({
-                              ...clipPostFx,
-                              crtGlitch: {
-                                ...clipPostFx.crtGlitch!,
-                                crtCurvature: undefined,
-                              },
-                            });
-                          }}
-                          className="w-16 accent-rose-400 cursor-pointer"
-                        />
-                        <span className="font-mono-tabular text-rose-200 w-8 text-right">
-                          {Math.round((clipPostFx.crtGlitch.crtCurvature ?? 0.35) * 100)}%
-                        </span>
-                      </label>
+                      <AnimatableSlider
+                        label="Glitch"
+                        ariaLabel="Clip CRT glitch amount"
+                        paramKey="postFx.crtGlitch.crtGlitchAmount"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={2.5}
+                        step={0.05}
+                        value={clipPostFx.crtGlitch.crtGlitchAmount ?? 1.0}
+                        defaultValue={1.0}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtGlitchAmount: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtGlitchAmount: undefined },
+                          })
+                        }
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                        accentClass="text-rose-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="Scanlines"
+                        ariaLabel="Clip CRT scanlines"
+                        paramKey="postFx.crtGlitch.crtScanlines"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={2.0}
+                        step={0.05}
+                        value={clipPostFx.crtGlitch.crtScanlines ?? 1.0}
+                        defaultValue={1.0}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtScanlines: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtScanlines: undefined },
+                          })
+                        }
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                        accentClass="text-rose-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="RGB Split"
+                        ariaLabel="Clip CRT RGB split"
+                        paramKey="postFx.crtGlitch.crtRgbShift"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={2.5}
+                        step={0.05}
+                        value={clipPostFx.crtGlitch.crtRgbShift ?? 1.0}
+                        defaultValue={1.0}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtRgbShift: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtRgbShift: undefined },
+                          })
+                        }
+                        formatValue={(v) => `${v.toFixed(1)}x`}
+                        accentClass="text-rose-200"
+                        sliderWidthClass="w-20"
+                        valueWidthClass="w-8"
+                      />
+                      <AnimatableSlider
+                        label="Curve"
+                        ariaLabel="Clip CRT curvature"
+                        paramKey="postFx.crtGlitch.crtCurvature"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.0}
+                        max={1.0}
+                        step={0.05}
+                        value={clipPostFx.crtGlitch.crtCurvature ?? 0.35}
+                        defaultValue={0.35}
+                        onValueChange={(nextVal) =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtCurvature: nextVal },
+                          })
+                        }
+                        onReset={() =>
+                          updateClipPostFx({
+                            ...clipPostFx,
+                            crtGlitch: { ...clipPostFx.crtGlitch!, crtCurvature: undefined },
+                          })
+                        }
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                        accentClass="text-rose-200"
+                        sliderWidthClass="w-16"
+                        valueWidthClass="w-8"
+                      />
                     </div>
                   </div>
                 )}
@@ -10809,6 +10778,7 @@ export function TimelineClipEditor({
             );
           })()}
           </div>
+          </ClipKeyframeContext.Provider>
         </div>
       </section>
     );

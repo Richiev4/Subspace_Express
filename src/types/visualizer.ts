@@ -1370,7 +1370,17 @@ export const SCROLLER_ALIGN_OPTIONS: { id: ScrollerTextAlign; label: string }[] 
   { id: 'right', label: 'Right' },
 ];
 
-export type SliderAnimationPattern = 'ramp' | 'sine' | 'triangle' | 'pulse';
+export type ParamKeyframeEasing = 'linear' | 'smooth' | 'step';
+
+export interface ParamKeyframe {
+  id: string;
+  /** Position inside the clip as a percentage [0, 100]. */
+  time: number;
+  value: number;
+  easing?: ParamKeyframeEasing;
+}
+
+export type SliderAnimationPattern = 'ramp' | 'sine' | 'triangle' | 'pulse' | 'keyframes';
 
 export interface SliderAnimationConfig {
   enabled: boolean;
@@ -1379,6 +1389,7 @@ export interface SliderAnimationConfig {
   pattern: SliderAnimationPattern;
   cycles: number;
   isInteger?: boolean;
+  keyframes?: ParamKeyframe[];
 }
 
 export const SLIDER_ANIMATION_PATTERN_OPTIONS: {
@@ -1390,6 +1401,17 @@ export const SLIDER_ANIMATION_PATTERN_OPTIONS: {
   { id: 'sine', label: 'Wave', title: 'Smooth sine wave between From and To' },
   { id: 'triangle', label: 'Bounce', title: 'Linear ping-pong between From and To' },
   { id: 'pulse', label: 'Pulse', title: 'Rhythmic swell pulse between From and To' },
+  { id: 'keyframes', label: 'Keyframes', title: 'Multi-point timeline keyframes across the clip' },
+];
+
+export const PARAM_KEYFRAME_EASING_OPTIONS: {
+  id: ParamKeyframeEasing;
+  label: string;
+  title: string;
+}[] = [
+  { id: 'smooth', label: 'Smooth', title: 'Smooth ease-in-out curve to next keyframe' },
+  { id: 'linear', label: 'Linear', title: 'Constant linear rate to next keyframe' },
+  { id: 'step', label: 'Hold', title: 'Hold value until the next keyframe' },
 ];
 
 export type PostFxEffectKey = 'bloomGlow' | 'warpAberration' | 'crtGlitch';
@@ -2641,10 +2663,82 @@ export function hasActiveParamAnimations(clip: TimelineEffectClip): boolean {
   return Object.values(clip.paramAnimations).some((cfg) => Boolean(cfg?.enabled));
 }
 
+export function hasActiveParamKeyframes(clip: TimelineEffectClip): boolean {
+  if (!clip.paramAnimations) return false;
+  return Object.values(clip.paramAnimations).some(
+    (cfg) => Boolean(cfg?.enabled) && cfg?.pattern === 'keyframes' && (cfg.keyframes?.length ?? 0) > 0,
+  );
+}
+
+export function getClipParamKeyframeTimes(clip: TimelineEffectClip): number[] {
+  if (!clip.paramAnimations) return [];
+  const rawTimes: number[] = [];
+  for (const cfg of Object.values(clip.paramAnimations)) {
+    if (!cfg?.enabled || cfg.pattern !== 'keyframes' || !cfg.keyframes?.length) continue;
+    for (const kf of cfg.keyframes) {
+      if (Number.isFinite(kf.time)) {
+        rawTimes.push(Math.max(0, Math.min(100, kf.time)));
+      }
+    }
+  }
+  if (rawTimes.length === 0) return [];
+  rawTimes.sort((a, b) => a - b);
+  const deduped: number[] = [rawTimes[0]];
+  for (let i = 1; i < rawTimes.length; i++) {
+    if (rawTimes[i] - deduped[deduped.length - 1] >= 0.35) {
+      deduped.push(rawTimes[i]);
+    }
+  }
+  return deduped;
+}
+
+export function evaluateParamKeyframes(
+  keyframes: ParamKeyframe[],
+  progress01: number,
+  fallbackValue: number,
+  isInteger?: boolean,
+): number {
+  if (!keyframes || keyframes.length === 0) {
+    return isInteger ? Math.round(fallbackValue) : fallbackValue;
+  }
+  const pct = Math.max(0, Math.min(1, progress01)) * 100;
+  const sorted =
+    keyframes.length === 1 ? keyframes : [...keyframes].sort((a, b) => a.time - b.time);
+
+  let value = sorted[0].value;
+  if (pct <= sorted[0].time) {
+    value = sorted[0].value;
+  } else if (pct >= sorted[sorted.length - 1].time) {
+    value = sorted[sorted.length - 1].value;
+  } else {
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const a = sorted[i];
+      const b = sorted[i + 1];
+      if (pct >= a.time && pct <= b.time) {
+        const span = b.time - a.time;
+        if (span <= 0.0001 || a.easing === 'step') {
+          value = a.value;
+        } else {
+          let u = (pct - a.time) / span;
+          if ((a.easing ?? 'smooth') === 'smooth') {
+            u = u * u * (3 - 2 * u);
+          }
+          value = a.value + (b.value - a.value) * u;
+        }
+        break;
+      }
+    }
+  }
+  return isInteger ? Math.round(value) : value;
+}
+
 export function evaluateSliderAnimation(
   cfg: SliderAnimationConfig,
   progress01: number,
 ): number {
+  if (cfg.pattern === 'keyframes' && cfg.keyframes && cfg.keyframes.length > 0) {
+    return evaluateParamKeyframes(cfg.keyframes, progress01, cfg.from, cfg.isInteger);
+  }
   const t = Math.max(0, Math.min(1, progress01));
   const cycles = Math.max(0.25, Number.isFinite(cfg.cycles) ? cfg.cycles : 1);
   let u = t;
@@ -2669,6 +2763,9 @@ export function resolveAnimatedClip(
   const anims = clip.paramAnimations;
   if (!anims) return clip;
   let resolved: TimelineEffectClip | null = null;
+  let postFxCloned = false;
+  const clonedPostFxSections: Partial<Record<PostFxEffectKey, boolean>> = {};
+
   for (const key in anims) {
     const cfg = anims[key];
     if (!cfg || !cfg.enabled) continue;
@@ -2676,6 +2773,24 @@ export function resolveAnimatedClip(
       resolved = { ...clip };
     }
     const evaluated = evaluateSliderAnimation(cfg, progress01);
+    const postFxMatch = /^postFx\.(bloomGlow|warpAberration|crtGlitch)\.([a-zA-Z0-9_]+)$/.exec(key);
+    if (postFxMatch) {
+      const fxKey = postFxMatch[1] as PostFxEffectKey;
+      const field = postFxMatch[2];
+      const existingSection = resolved.postFx?.[fxKey];
+      if (existingSection?.enabled) {
+        if (!postFxCloned) {
+          resolved.postFx = { ...resolved.postFx };
+          postFxCloned = true;
+        }
+        if (!clonedPostFxSections[fxKey]) {
+          (resolved.postFx as Record<string, unknown>)[fxKey] = { ...existingSection };
+          clonedPostFxSections[fxKey] = true;
+        }
+        ((resolved.postFx as Record<string, Record<string, unknown>>)[fxKey])[field] = evaluated;
+      }
+      continue;
+    }
     const shockInstMatch = /^(shockwaveAngle|shockwaveTilt|shockwaveYaw)_(\d+)$/.exec(key);
     if (shockInstMatch) {
       const field = shockInstMatch[1];
@@ -3289,7 +3404,20 @@ export function cloneTimelineEffectClip(
       : undefined,
     paramAnimations: clip.paramAnimations
       ? Object.fromEntries(
-          Object.entries(clip.paramAnimations).map(([k, v]) => [k, { ...v }]),
+          Object.entries(clip.paramAnimations).map(([k, v]) => [
+            k,
+            {
+              ...v,
+              keyframes: v.keyframes
+                ? v.keyframes.map((kf, idx) => ({
+                    ...kf,
+                    id: regenerateKeyframeIds
+                      ? `pkf-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`
+                      : kf.id,
+                  }))
+                : undefined,
+            },
+          ]),
         )
       : undefined,
     postFx: clonedPostFx,

@@ -32,6 +32,7 @@ import {
   computeNupSlotOffset,
   getBandEnergy,
   hasActiveClipPostFx,
+  hasActiveParamKeyframes,
   MAX_NUP_INSTANCES,
   resolveAnimatedClip,
   resolveInstanceBands,
@@ -63,6 +64,7 @@ interface ClipMiniPreviewProps {
   defaultTheme: ThemeId;
   defaultTunnelEffects: VisualEffectsConfig;
   selectedKeyframe?: TunnelPathKeyframe | null;
+  selectedParamKeyframeTime?: number | null;
   customVectorModels?: VectorModelDefinition[];
   customMilkdropPresets?: CustomMilkdropPreset[];
   customFractalImages?: CustomFractalImage[];
@@ -441,6 +443,7 @@ export function ClipMiniPreview({
   defaultTheme,
   defaultTunnelEffects,
   selectedKeyframe = null,
+  selectedParamKeyframeTime = null,
   customVectorModels = [],
   customMilkdropPresets = [],
   customFractalImages = [],
@@ -490,6 +493,8 @@ export function ClipMiniPreview({
   defaultTunnelRef.current = defaultTunnelEffects;
   const selectedKfRef = useRef(selectedKeyframe);
   selectedKfRef.current = selectedKeyframe;
+  const selectedParamKfTimeRef = useRef(selectedParamKeyframeTime);
+  selectedParamKfTimeRef.current = selectedParamKeyframeTime;
   const customModelsRef = useRef(customVectorModels);
   customModelsRef.current = customVectorModels;
   const customMilkdropPresetsRef = useRef(customMilkdropPresets);
@@ -559,8 +564,9 @@ export function ClipMiniPreview({
     clip.effectKey === 'neonArt';
 
   const hasKeyframes =
-    (clip.effectKey === 'tunnel' || clip.effectKey === 'tunnelRings') &&
-    (clip.tunnelPathKeyframes?.length ?? 0) > 0;
+    ((clip.effectKey === 'tunnel' || clip.effectKey === 'tunnelRings') &&
+      (clip.tunnelPathKeyframes?.length ?? 0) > 0) ||
+    hasActiveParamKeyframes(clip);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -713,7 +719,17 @@ export function ClipMiniPreview({
           progressBarRef.current.style.width = `${localPct.toFixed(2)}%`;
         }
 
-        const c = resolveAnimatedClip(rawClip, localPct / 100);
+        const lockedParamPct = selectedParamKfTimeRef.current;
+        const lockedTunnelPct = selectedKfRef.current?.time;
+        const effectiveLocalPct =
+          !loopKfsRef.current && (lockedParamPct !== null || lockedTunnelPct !== undefined)
+            ? (lockedParamPct ?? lockedTunnelPct ?? localPct)
+            : localPct;
+        if (!loopKfsRef.current && progressBarRef.current) {
+          progressBarRef.current.style.width = `${effectiveLocalPct.toFixed(2)}%`;
+        }
+
+        const c = resolveAnimatedClip(rawClip, effectiveLocalPct / 100);
         syncPositionOverlay(c);
 
         const previewBeatPulse2d =
@@ -2181,7 +2197,17 @@ export function ClipMiniPreview({
         }
       }
 
-      const c = resolveAnimatedClip(rawClip, localPct / 100);
+      const lockedParamPct = selectedParamKfTimeRef.current;
+      const lockedTunnelPct = selectedKfRef.current?.time;
+      const effectiveLocalPct =
+        !loopKfsRef.current && (lockedParamPct !== null || lockedTunnelPct !== undefined)
+          ? (lockedParamPct ?? lockedTunnelPct ?? localPct)
+          : localPct;
+      if (!loopKfsRef.current && progressBarRef.current) {
+        progressBarRef.current.style.width = `${effectiveLocalPct.toFixed(2)}%`;
+      }
+
+      const c = resolveAnimatedClip(rawClip, effectiveLocalPct / 100);
       syncPositionOverlay(c);
 
       const clipBeatSync = isClipBeatSynced(c);

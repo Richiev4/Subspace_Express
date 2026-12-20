@@ -4,6 +4,7 @@ import {
   DEFAULT_EFFECT_SENSITIVITY,
   EFFECT_TRACK_META,
   extractPostFxFromClip,
+  getClipParamKeyframeTimes,
   getEnabledClipPostFxKeys,
   hasClipCustomSettings,
   isPostFxEffectKey,
@@ -2245,12 +2246,19 @@ export function WaveformProgress({
                             </svg>
                           )}
 
-                          {/* Tunnel Path Keyframe Markers */}
-                          {clip.effectKey === 'tunnel' &&
-                            clip.tunnelPathKeyframes &&
-                            clip.tunnelPathKeyframes.length > 0 && (
+                          {/* Keyframe Markers (Tunnel Path + All Parameter Keyframes) */}
+                          {(() => {
+                            const tunnelKfs =
+                              (clip.effectKey === 'tunnel' || clip.effectKey === 'tunnelRings') &&
+                              clip.tunnelPathKeyframes &&
+                              clip.tunnelPathKeyframes.length > 0
+                                ? clip.tunnelPathKeyframes
+                                : null;
+                            const paramKfTimes = getClipParamKeyframeTimes(clip);
+                            if (!tunnelKfs && paramKfTimes.length === 0) return null;
+                            return (
                               <div className="pointer-events-none absolute inset-x-0 bottom-0.5 h-2 z-15">
-                                {clip.tunnelPathKeyframes.map((kf) => (
+                                {tunnelKfs?.map((kf) => (
                                   <span
                                     key={kf.id}
                                     className={`absolute bottom-0 w-1.5 h-1.5 -translate-x-1/2 rotate-45 border ${
@@ -2261,8 +2269,16 @@ export function WaveformProgress({
                                     style={{ left: `${Math.max(1, Math.min(99, kf.time))}%` }}
                                   />
                                 ))}
+                                {paramKfTimes.map((t, idx) => (
+                                  <span
+                                    key={`pkf-${idx}-${t}`}
+                                    className="absolute bottom-0 w-1.5 h-1.5 -translate-x-1/2 rotate-45 border bg-fuchsia-300 border-slate-950"
+                                    style={{ left: `${Math.max(1, Math.min(99, t))}%` }}
+                                  />
+                                ))}
                               </div>
-                            )}
+                            );
+                          })()}
 
                           {/* Left Trim Handle */}
                           <div
