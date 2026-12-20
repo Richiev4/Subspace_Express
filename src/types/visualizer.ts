@@ -651,6 +651,103 @@ export interface TunnelPathKeyframe {
   turnAmount: number;
 }
 
+export type TunnelColorMode = 'theme' | 'custom' | 'gradient' | 'reactive' | 'rainbow';
+
+export interface TunnelColorPreset {
+  id: string;
+  label: string;
+  mode: TunnelColorMode;
+  primaryColor: string;
+  accentColor: string;
+  wallBaseColor: string;
+}
+
+export const TUNNEL_COLOR_MODE_OPTIONS: { id: TunnelColorMode; label: string }[] = [
+  { id: 'theme', label: 'Theme' },
+  { id: 'custom', label: 'Custom' },
+  { id: 'gradient', label: 'Two-Tone' },
+  { id: 'reactive', label: 'Audio Pulse' },
+  { id: 'rainbow', label: 'Rainbow' },
+];
+
+export const TUNNEL_COLOR_PRESETS: TunnelColorPreset[] = [
+  {
+    id: 'cyber',
+    label: 'Cyber Neon',
+    mode: 'gradient',
+    primaryColor: '#00f0ff',
+    accentColor: '#ff007f',
+    wallBaseColor: '#8ec5ff',
+  },
+  {
+    id: 'synthwave',
+    label: 'Synthwave',
+    mode: 'gradient',
+    primaryColor: '#ff2bd6',
+    accentColor: '#ffb300',
+    wallBaseColor: '#a67cff',
+  },
+  {
+    id: 'matrix',
+    label: 'Emerald',
+    mode: 'custom',
+    primaryColor: '#00ff88',
+    accentColor: '#00d9ff',
+    wallBaseColor: '#66cc99',
+  },
+  {
+    id: 'solar',
+    label: 'Solar Flare',
+    mode: 'gradient',
+    primaryColor: '#ff7b00',
+    accentColor: '#ff0044',
+    wallBaseColor: '#ffc085',
+  },
+  {
+    id: 'ultraviolet',
+    label: 'Ultraviolet',
+    mode: 'gradient',
+    primaryColor: '#9d4edd',
+    accentColor: '#00f5d4',
+    wallBaseColor: '#b899ff',
+  },
+  {
+    id: 'arctic',
+    label: 'Arctic Ice',
+    mode: 'gradient',
+    primaryColor: '#72efdd',
+    accentColor: '#4361ee',
+    wallBaseColor: '#d0f4ff',
+  },
+  {
+    id: 'crimson',
+    label: 'Crimson Pulse',
+    mode: 'reactive',
+    primaryColor: '#ff1e56',
+    accentColor: '#ffac41',
+    wallBaseColor: '#e08295',
+  },
+  {
+    id: 'gold',
+    label: 'Gold Rush',
+    mode: 'gradient',
+    primaryColor: '#ffd166',
+    accentColor: '#ff5e5b',
+    wallBaseColor: '#ffe3a8',
+  },
+];
+
+export interface TunnelColorKeyframe {
+  id: string;
+  time: number;
+  colorMode: TunnelColorMode;
+  primaryColor: string;
+  accentColor: string;
+  wallBaseColor: string;
+  hueShift: number;
+  easing?: ParamKeyframeEasing;
+}
+
 export interface VisualEffectsConfig {
   tunnel: boolean;
   tunnelRings: boolean;
@@ -1550,8 +1647,13 @@ export interface TimelineEffectClip {
   tunnelScrollSpeed?: number;
   tunnelTwistRate?: number;
   tunnelReverse?: boolean;
+  tunnelColorMode?: TunnelColorMode;
   tunnelPrimaryColor?: string;
   tunnelAccentColor?: string;
+  tunnelWallBaseColor?: string;
+  tunnelHueShift?: number;
+  tunnelColorCycleSpeed?: number;
+  tunnelColorKeyframes?: TunnelColorKeyframe[];
   ringShape?: TunnelRingShape;
   ringMorphShapes?: TunnelRingShape[];
   ringMorphSpeed?: number;
@@ -1918,8 +2020,12 @@ export interface EffectLayerRuntimeOverride {
   tunnelScrollSpeed?: number;
   tunnelTwistRate?: number;
   tunnelReverse?: boolean;
+  tunnelColorMode?: TunnelColorMode;
   tunnelPrimaryColor?: string;
   tunnelAccentColor?: string;
+  tunnelWallBaseColor?: string;
+  tunnelHueShift?: number;
+  tunnelColorCycleSpeed?: number;
   ringShape?: TunnelRingShape;
   ringMorphShapes?: TunnelRingShape[];
   ringMorphSpeed?: number;
@@ -2298,8 +2404,13 @@ export function hasClipCustomSettings(clip: TimelineEffectClip): boolean {
     clip.tunnelScrollSpeed !== undefined ||
     clip.tunnelTwistRate !== undefined ||
     clip.tunnelReverse !== undefined ||
+    clip.tunnelColorMode !== undefined ||
     clip.tunnelPrimaryColor !== undefined ||
     clip.tunnelAccentColor !== undefined ||
+    clip.tunnelWallBaseColor !== undefined ||
+    clip.tunnelHueShift !== undefined ||
+    clip.tunnelColorCycleSpeed !== undefined ||
+    (clip.tunnelColorKeyframes?.length ?? 0) > 0 ||
     clip.ringShape !== undefined ||
     (clip.ringMorphShapes?.length ?? 0) > 0 ||
     clip.ringMorphSpeed !== undefined ||
@@ -2664,6 +2775,7 @@ export function hasActiveParamAnimations(clip: TimelineEffectClip): boolean {
 }
 
 export function hasActiveParamKeyframes(clip: TimelineEffectClip): boolean {
+  if ((clip.tunnelColorKeyframes?.length ?? 0) > 0) return true;
   if (!clip.paramAnimations) return false;
   return Object.values(clip.paramAnimations).some(
     (cfg) => Boolean(cfg?.enabled) && cfg?.pattern === 'keyframes' && (cfg.keyframes?.length ?? 0) > 0,
@@ -2671,13 +2783,21 @@ export function hasActiveParamKeyframes(clip: TimelineEffectClip): boolean {
 }
 
 export function getClipParamKeyframeTimes(clip: TimelineEffectClip): number[] {
-  if (!clip.paramAnimations) return [];
   const rawTimes: number[] = [];
-  for (const cfg of Object.values(clip.paramAnimations)) {
-    if (!cfg?.enabled || cfg.pattern !== 'keyframes' || !cfg.keyframes?.length) continue;
-    for (const kf of cfg.keyframes) {
+  if (clip.tunnelColorKeyframes?.length) {
+    for (const kf of clip.tunnelColorKeyframes) {
       if (Number.isFinite(kf.time)) {
         rawTimes.push(Math.max(0, Math.min(100, kf.time)));
+      }
+    }
+  }
+  if (clip.paramAnimations) {
+    for (const cfg of Object.values(clip.paramAnimations)) {
+      if (!cfg?.enabled || cfg.pattern !== 'keyframes' || !cfg.keyframes?.length) continue;
+      for (const kf of cfg.keyframes) {
+        if (Number.isFinite(kf.time)) {
+          rawTimes.push(Math.max(0, Math.min(100, kf.time)));
+        }
       }
     }
   }
@@ -2690,6 +2810,101 @@ export function getClipParamKeyframeTimes(clip: TimelineEffectClip): number[] {
     }
   }
   return deduped;
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const cleaned = hex.replace('#', '').trim();
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((ch) => ch + ch)
+          .join('')
+      : cleaned;
+  const num = parseInt(full.slice(0, 6), 16);
+  if (!Number.isFinite(num)) return [0, 240, 255];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+export function lerpHexColor(a: string, b: string, t: number): string {
+  const clamped = Math.max(0, Math.min(1, t));
+  const [ar, ag, ab] = parseHexRgb(a);
+  const [br, bg, bb] = parseHexRgb(b);
+  const r = Math.round(ar + (br - ar) * clamped);
+  const g = Math.round(ag + (bg - ag) * clamped);
+  const bl = Math.round(ab + (bb - ab) * clamped);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+}
+
+export function evaluateTunnelColorKeyframes(
+  keyframes: TunnelColorKeyframe[],
+  progress01: number,
+): {
+  colorMode: TunnelColorMode;
+  primaryColor: string;
+  accentColor: string;
+  wallBaseColor: string;
+  hueShift: number;
+} | null {
+  if (!keyframes || keyframes.length === 0) return null;
+  const pct = Math.max(0, Math.min(1, progress01)) * 100;
+  const sorted =
+    keyframes.length === 1 ? keyframes : [...keyframes].sort((a, b) => a.time - b.time);
+
+  if (sorted.length === 1 || pct <= sorted[0].time) {
+    const k = sorted[0];
+    return {
+      colorMode: k.colorMode,
+      primaryColor: k.primaryColor,
+      accentColor: k.accentColor,
+      wallBaseColor: k.wallBaseColor,
+      hueShift: k.hueShift,
+    };
+  }
+  const last = sorted[sorted.length - 1];
+  if (pct >= last.time) {
+    return {
+      colorMode: last.colorMode,
+      primaryColor: last.primaryColor,
+      accentColor: last.accentColor,
+      wallBaseColor: last.wallBaseColor,
+      hueShift: last.hueShift,
+    };
+  }
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i];
+    const b = sorted[i + 1];
+    if (pct >= a.time && pct <= b.time) {
+      const span = b.time - a.time;
+      if (span <= 0.0001 || a.easing === 'step') {
+        return {
+          colorMode: a.colorMode,
+          primaryColor: a.primaryColor,
+          accentColor: a.accentColor,
+          wallBaseColor: a.wallBaseColor,
+          hueShift: a.hueShift,
+        };
+      }
+      let u = (pct - a.time) / span;
+      if ((a.easing ?? 'smooth') === 'smooth') {
+        u = u * u * (3 - 2 * u);
+      }
+      return {
+        colorMode: u < 0.5 ? a.colorMode : b.colorMode,
+        primaryColor: lerpHexColor(a.primaryColor, b.primaryColor, u),
+        accentColor: lerpHexColor(a.accentColor, b.accentColor, u),
+        wallBaseColor: lerpHexColor(a.wallBaseColor, b.wallBaseColor, u),
+        hueShift: a.hueShift + (b.hueShift - a.hueShift) * u,
+      };
+    }
+  }
+  return {
+    colorMode: last.colorMode,
+    primaryColor: last.primaryColor,
+    accentColor: last.accentColor,
+    wallBaseColor: last.wallBaseColor,
+    hueShift: last.hueShift,
+  };
 }
 
 export function evaluateParamKeyframes(
@@ -2761,64 +2976,81 @@ export function resolveAnimatedClip(
   progress01: number,
 ): TimelineEffectClip {
   const anims = clip.paramAnimations;
-  if (!anims) return clip;
+  const colorKfs = clip.tunnelColorKeyframes;
+  if (!anims && (!colorKfs || colorKfs.length === 0)) return clip;
   let resolved: TimelineEffectClip | null = null;
   let postFxCloned = false;
   const clonedPostFxSections: Partial<Record<PostFxEffectKey, boolean>> = {};
 
-  for (const key in anims) {
-    const cfg = anims[key];
-    if (!cfg || !cfg.enabled) continue;
-    if (!resolved) {
-      resolved = { ...clip };
+  if (colorKfs && colorKfs.length > 0) {
+    const evalColor = evaluateTunnelColorKeyframes(colorKfs, progress01);
+    if (evalColor) {
+      resolved = {
+        ...clip,
+        tunnelColorMode: evalColor.colorMode,
+        tunnelPrimaryColor: evalColor.primaryColor,
+        tunnelAccentColor: evalColor.accentColor,
+        tunnelWallBaseColor: evalColor.wallBaseColor,
+        tunnelHueShift: evalColor.hueShift,
+      };
     }
-    const evaluated = evaluateSliderAnimation(cfg, progress01);
-    const postFxMatch = /^postFx\.(bloomGlow|warpAberration|crtGlitch)\.([a-zA-Z0-9_]+)$/.exec(key);
-    if (postFxMatch) {
-      const fxKey = postFxMatch[1] as PostFxEffectKey;
-      const field = postFxMatch[2];
-      const existingSection = resolved.postFx?.[fxKey];
-      if (existingSection?.enabled) {
-        if (!postFxCloned) {
-          resolved.postFx = { ...resolved.postFx };
-          postFxCloned = true;
-        }
-        if (!clonedPostFxSections[fxKey]) {
-          (resolved.postFx as Record<string, unknown>)[fxKey] = { ...existingSection };
-          clonedPostFxSections[fxKey] = true;
-        }
-        ((resolved.postFx as Record<string, Record<string, unknown>>)[fxKey])[field] = evaluated;
+  }
+
+  if (anims) {
+    for (const key in anims) {
+      const cfg = anims[key];
+      if (!cfg || !cfg.enabled) continue;
+      if (!resolved) {
+        resolved = { ...clip };
       }
-      continue;
-    }
-    const shockInstMatch = /^(shockwaveAngle|shockwaveTilt|shockwaveYaw)_(\d+)$/.exec(key);
-    if (shockInstMatch) {
-      const field = shockInstMatch[1];
-      const slotIdx = parseInt(shockInstMatch[2], 10);
-      if (slotIdx >= 0 && slotIdx < MAX_NUP_INSTANCES) {
-        const arrKey =
-          field === 'shockwaveAngle'
-            ? 'shockwaveAngles'
-            : field === 'shockwaveTilt'
-              ? 'shockwaveTilts'
-              : 'shockwaveYaws';
-        const baseVal =
-          field === 'shockwaveAngle'
-            ? (resolved.shockwaveAngle ?? 0)
-            : field === 'shockwaveTilt'
-              ? (resolved.shockwaveTilt ?? 0)
-              : (resolved.shockwaveYaw ?? 0);
-        const nextArr = [...(resolved[arrKey] ?? [])];
-        for (let k = 0; k <= slotIdx; k++) {
-          if (nextArr[k] === undefined) nextArr[k] = baseVal;
+      const evaluated = evaluateSliderAnimation(cfg, progress01);
+      const postFxMatch = /^postFx\.(bloomGlow|warpAberration|crtGlitch)\.([a-zA-Z0-9_]+)$/.exec(key);
+      if (postFxMatch) {
+        const fxKey = postFxMatch[1] as PostFxEffectKey;
+        const field = postFxMatch[2];
+        const existingSection = resolved.postFx?.[fxKey];
+        if (existingSection?.enabled) {
+          if (!postFxCloned) {
+            resolved.postFx = { ...resolved.postFx };
+            postFxCloned = true;
+          }
+          if (!clonedPostFxSections[fxKey]) {
+            (resolved.postFx as Record<string, unknown>)[fxKey] = { ...existingSection };
+            clonedPostFxSections[fxKey] = true;
+          }
+          ((resolved.postFx as Record<string, Record<string, unknown>>)[fxKey])[field] = evaluated;
         }
-        nextArr[slotIdx] = evaluated;
-        resolved[arrKey] = nextArr;
+        continue;
       }
-    } else {
-      (resolved as unknown as Record<string, unknown>)[key] = evaluated;
-      if (key === 'tunnelWallRotationSpeed') {
-        resolved.tunnelWallRotation = true;
+      const shockInstMatch = /^(shockwaveAngle|shockwaveTilt|shockwaveYaw)_(\d+)$/.exec(key);
+      if (shockInstMatch) {
+        const field = shockInstMatch[1];
+        const slotIdx = parseInt(shockInstMatch[2], 10);
+        if (slotIdx >= 0 && slotIdx < MAX_NUP_INSTANCES) {
+          const arrKey =
+            field === 'shockwaveAngle'
+              ? 'shockwaveAngles'
+              : field === 'shockwaveTilt'
+                ? 'shockwaveTilts'
+                : 'shockwaveYaws';
+          const baseVal =
+            field === 'shockwaveAngle'
+              ? (resolved.shockwaveAngle ?? 0)
+              : field === 'shockwaveTilt'
+                ? (resolved.shockwaveTilt ?? 0)
+                : (resolved.shockwaveYaw ?? 0);
+          const nextArr = [...(resolved[arrKey] ?? [])];
+          for (let k = 0; k <= slotIdx; k++) {
+            if (nextArr[k] === undefined) nextArr[k] = baseVal;
+          }
+          nextArr[slotIdx] = evaluated;
+          resolved[arrKey] = nextArr;
+        }
+      } else {
+        (resolved as unknown as Record<string, unknown>)[key] = evaluated;
+        if (key === 'tunnelWallRotationSpeed') {
+          resolved.tunnelWallRotation = true;
+        }
       }
     }
   }
@@ -3399,6 +3631,14 @@ export function cloneTimelineEffectClip(
           ...kf,
           id: regenerateKeyframeIds
             ? `kf-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`
+            : kf.id,
+        }))
+      : undefined,
+    tunnelColorKeyframes: clip.tunnelColorKeyframes
+      ? clip.tunnelColorKeyframes.map((kf, idx) => ({
+          ...kf,
+          id: regenerateKeyframeIds
+            ? `ckf-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 6)}`
             : kf.id,
         }))
       : undefined,

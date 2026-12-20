@@ -479,8 +479,8 @@ export function AnimatableSlider({
       <div
         className={
           compact
-            ? 'space-y-2 rounded-lg bg-slate-950/85 border border-cyan-400/50 p-2 shadow-sm shadow-cyan-500/10'
-            : 'flex flex-col gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/95 px-2.5 py-2 rounded-xl border border-cyan-400/55 shadow-sm shadow-cyan-500/10 min-w-[290px] sm:min-w-[340px] max-w-full'
+            ? 'space-y-2 rounded-lg bg-slate-950/75 border border-cyan-500/35 p-2.5'
+            : 'flex flex-col gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/85 px-3 py-2.5 rounded-lg border border-cyan-500/40 min-w-[290px] sm:min-w-[340px] max-w-full'
         }
       >
         {/* Top bar: label, navigation, add/delete, toggle */}
@@ -835,9 +835,9 @@ export function AnimatableSlider({
   if (variant === 'stacked') {
     if (!isAnimated || !existingAnim) {
       return (
-        <div className="space-y-1.5">
+        <div className="group space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+            <label className="text-[11px] font-medium text-slate-300">
               {label}
             </label>
             <div className="flex items-center gap-1">
@@ -849,7 +849,7 @@ export function AnimatableSlider({
                 aria-pressed={false}
                 aria-label={`Keyframe ${resolvedLabel} over time`}
                 title={`Keyframe ${label} with timeline diamonds`}
-                className="p-0.5 rounded border border-slate-700/70 bg-slate-900/80 text-slate-400 hover:text-fuchsia-200 hover:border-fuchsia-400/50 transition cursor-pointer shrink-0"
+                className="p-0.5 rounded text-slate-500 opacity-70 group-hover:opacity-100 focus-visible:opacity-100 hover:text-fuchsia-200 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
               >
                 <Diamond className="w-3 h-3" aria-hidden="true" />
               </button>
@@ -859,7 +859,7 @@ export function AnimatableSlider({
                 aria-pressed={false}
                 aria-label={`Animate ${resolvedLabel} over time`}
                 title={`Animate ${label} over time (Ramp / Wave / Keyframes)`}
-                className="p-0.5 rounded border border-slate-700/70 bg-slate-900/80 text-slate-400 hover:text-cyan-200 hover:border-cyan-400/50 transition cursor-pointer shrink-0"
+                className="p-0.5 rounded text-slate-500 opacity-70 group-hover:opacity-100 focus-visible:opacity-100 hover:text-cyan-200 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
               >
                 <Activity className="w-3 h-3" aria-hidden="true" />
               </button>
@@ -875,7 +875,7 @@ export function AnimatableSlider({
             value={value}
             onChange={(e) => handleStaticChange(e.target.value)}
             onDoubleClick={handleResetStatic}
-            className={`w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer ${rangeAccentClass}`}
+            className={`w-full h-1.5 bg-slate-800/90 rounded-lg appearance-none cursor-pointer ${rangeAccentClass}`}
           />
         </div>
       );
@@ -890,9 +890,9 @@ export function AnimatableSlider({
     const cycles = Math.max(0.25, existingAnim.cycles ?? 1);
 
     return (
-      <div className="space-y-1.5 rounded-lg bg-slate-950/75 border border-cyan-400/45 p-2">
+      <div className="space-y-1.5 rounded-lg bg-slate-950/70 border border-cyan-500/35 p-2.5">
         <div className="flex items-center justify-between gap-1.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-200 truncate">
+          <span className="text-[11px] font-medium text-slate-200 truncate">
             {label}
           </span>
           <div className="flex items-center gap-1 shrink-0">
@@ -1028,7 +1028,7 @@ export function AnimatableSlider({
   if (!isAnimated || !existingAnim) {
     return (
       <div
-        className={`flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/80 px-2.5 py-1.5 rounded-xl border ${borderClass}`}
+        className={`group flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/55 hover:bg-slate-900/80 px-2.5 py-1.5 rounded-lg border border-slate-800/90 hover:border-slate-700/80 transition-colors ${borderClass === 'border-slate-700/60' ? '' : borderClass}`}
       >
         <span className={`${labelClass} whitespace-nowrap`}>{label}</span>
         {prefixSlot}
@@ -1048,14 +1048,14 @@ export function AnimatableSlider({
           {staticReadout}
         </span>
         {suffixSlot}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0 pl-0.5 border-l border-slate-800/80">
           <button
             type="button"
             onClick={handleEnableKeyframes}
             aria-pressed={false}
             aria-label={`Keyframe ${resolvedLabel} over time`}
             title={`Keyframe ${label} with timeline diamonds`}
-            className="p-1 rounded-md border border-slate-700/60 bg-slate-950/70 text-slate-400 hover:text-fuchsia-200 hover:border-fuchsia-400/50 transition cursor-pointer shrink-0"
+            className="p-1 rounded text-slate-500 opacity-70 group-hover:opacity-100 focus-visible:opacity-100 hover:text-fuchsia-200 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
           >
             <Diamond className="w-3 h-3" aria-hidden="true" />
           </button>
@@ -1065,7 +1065,7 @@ export function AnimatableSlider({
             aria-pressed={false}
             aria-label={`Animate ${resolvedLabel} over time`}
             title={`Animate ${label} over time (Ramp / Wave / Keyframes)`}
-            className="p-1 rounded-md border border-slate-700/60 bg-slate-950/70 text-slate-400 hover:text-cyan-200 hover:border-cyan-400/50 transition cursor-pointer shrink-0"
+            className="p-1 rounded text-slate-500 opacity-70 group-hover:opacity-100 focus-visible:opacity-100 hover:text-cyan-200 hover:bg-slate-800/80 transition cursor-pointer shrink-0"
           >
             <Activity className="w-3 h-3" aria-hidden="true" />
           </button>
@@ -1083,7 +1083,7 @@ export function AnimatableSlider({
   const cycles = Math.max(0.25, existingAnim.cycles ?? 1);
 
   return (
-    <div className="flex flex-col gap-1.5 text-xs font-mono-tabular text-slate-200 bg-slate-900/95 px-2.5 py-1.5 rounded-xl border border-cyan-400/55 shadow-sm shadow-cyan-500/10">
+    <div className="flex flex-col gap-1.5 text-xs font-mono-tabular text-slate-200 bg-slate-900/90 px-3 py-2 rounded-lg border border-cyan-500/40">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className={`${labelClass} whitespace-nowrap`}>{label}</span>

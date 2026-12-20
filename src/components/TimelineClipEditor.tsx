@@ -10,11 +10,11 @@ import {
   Flag,
   ImagePlus,
   MoveHorizontal,
+  Palette,
   Plus,
   RotateCcw,
   Search,
   Shuffle,
-  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
@@ -85,7 +85,11 @@ import {
   STAR_RENDER_STYLE_OPTIONS,
   STREAK_COLOR_MODE_OPTIONS,
   THEME_PALETTES,
+  TUNNEL_COLOR_MODE_OPTIONS,
+  TUNNEL_COLOR_PRESETS,
   TUNNEL_TEXTURE_STYLE_OPTIONS,
+  PARAM_KEYFRAME_EASING_OPTIONS,
+  evaluateTunnelColorKeyframes,
   VECTOR_MOTION_OPTIONS,
   VECTOR_RENDER_STYLE_OPTIONS,
   VU_LAYOUT_OPTIONS,
@@ -150,6 +154,9 @@ import {
   type StreakColorMode,
   type ThemeId,
   type TimelineEffectClip,
+  type ParamKeyframeEasing,
+  type TunnelColorKeyframe,
+  type TunnelColorMode,
   type TunnelPathKeyframe,
   type TunnelRingColorMode,
   type TunnelRingFollowTarget,
@@ -296,6 +303,7 @@ export function TimelineClipEditor({
   onSpanFullTrack,
   onClose,
 }: TimelineClipEditorProps) {
+  const [activeTab, setActiveTab] = useState<'effect' | 'path' | 'timing' | 'postfx'>('effect');
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
   const [fontSearch, setFontSearch] = useState('');
   const [fontCategory, setFontCategory] = useState<'All' | ScrollerFontCategory>('All');
@@ -317,8 +325,10 @@ export function TimelineClipEditor({
   });
   const milkdropFavouriteIds = controlledMilkdropFavouriteIds ?? localMilkdropFavouriteIds;
   const [selectedKfId, setSelectedKfId] = useState<string | null>(null);
+  const [selectedColorKfId, setSelectedColorKfId] = useState<string | null>(null);
   const [selectedParamKfTime, setSelectedParamKfTime] = useState<number | null>(null);
   const [draggingKfId, setDraggingKfId] = useState<string | null>(null);
+  const [draggingColorKfId, setDraggingColorKfId] = useState<string | null>(null);
   const [kfZoom, setKfZoom] = useState<number>(1);
   const [isDrawingBobPath, setIsDrawingBobPath] = useState(false);
   const fontPickerRef = useRef<HTMLDivElement | null>(null);
@@ -334,6 +344,7 @@ export function TimelineClipEditor({
   const milkdropFileInputRef = useRef<HTMLInputElement | null>(null);
   const fractalImageInputRef = useRef<HTMLInputElement | null>(null);
   const kfBarRef = useRef<HTMLDivElement | null>(null);
+  const colorKfBarRef = useRef<HTMLDivElement | null>(null);
   const kfScrollRef = useRef<HTMLDivElement | null>(null);
   const bobPathPadRef = useRef<SVGSVGElement | null>(null);
   const bobDraftPointsRef = useRef<[number, number][]>([]);
@@ -461,7 +472,9 @@ export function TimelineClipEditor({
   }, [editingClip?.effectKey, editingClip?.scrollerFont]);
 
   useEffect(() => {
+    setActiveTab('effect');
     setSelectedParamKfTime(null);
+    setSelectedColorKfId(null);
   }, [editingClip?.id]);
 
   const kfContextValue = useMemo(
@@ -585,40 +598,141 @@ export function TimelineClipEditor({
     };
 
     const hasOverrides = hasClipCustomSettings(editingClip);
+    const hasPathTab = isTunnelClip || isRingsClip;
+    const hasPostFxTab = !isPostFxEffectKey(editingClip.effectKey);
+    const effectiveTab =
+      activeTab === 'path' && !hasPathTab
+        ? 'effect'
+        : activeTab === 'postfx' && !hasPostFxTab
+          ? 'effect'
+          : activeTab;
+    const activePostFxCount = getEnabledClipPostFxKeys(editingClip.postFx ?? {}).length;
+    const activeMarkerTriggerCount = (editingClip.markerTriggerIds ?? []).filter((id) =>
+      audioMarkers.some((m) => m.id === id),
+    ).length;
+    const activePathKfCount = rawTunnelKfs.length;
+    const timingBadgeCount =
+      activeMarkerTriggerCount +
+      (fadeIn > 0.05 ? 1 : 0) +
+      (fadeOut > 0.05 ? 1 : 0) +
+      (editingClip.beatSync || editingClip.spikeBallBeatSync ? 1 : 0);
 
     return (
       <section
         aria-label={`Edit ${meta.label} clip settings`}
-        className="fixed inset-x-2 top-12 bottom-2 z-40 sm:static sm:inset-auto sm:z-auto w-auto sm:w-full sm:mb-2 hud-surface rounded-2xl p-3 sm:p-4 text-slate-100 flex flex-col flex-1 min-h-0 sm:max-h-[50dvh] overflow-hidden"
+        className="fixed inset-x-2 top-12 bottom-2 z-40 sm:static sm:inset-auto sm:z-auto w-auto sm:w-full sm:mb-2 hud-surface rounded-2xl p-3 sm:p-4 text-slate-100 flex flex-col flex-1 min-h-0 sm:max-h-[52dvh] overflow-hidden"
       >
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-700/50">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${meta.dotClass}`} />
-            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className="text-xs sm:text-sm font-semibold text-white truncate">
+        {/* Clean Studio Inspector Header */}
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/90">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dotClass}`} aria-hidden="true" />
+            <h2 className="text-xs sm:text-sm font-semibold text-white truncate">
               {meta.label}
-            </span>
-            {trackName && (
-              <span className="px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700/70 text-[10px] font-medium text-slate-300 whitespace-nowrap">
-                {trackName}
+            </h2>
+            <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+              {trackName && (
+                <>
+                  <span>{trackName}</span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+              <span className="font-mono-tabular text-slate-300">
+                {Number(editingClip.start.toFixed(1))}%–{Number(editingClip.end.toFixed(1))}%
               </span>
-            )}
-            <span className="text-[11px] font-mono-tabular text-cyan-300/90 whitespace-nowrap">
-              {Number(editingClip.start.toFixed(1))}%–{Number(editingClip.end.toFixed(1))}%
-            </span>
-            <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-medium text-amber-200/90 whitespace-nowrap">
-              Main Screen Paused
-            </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {/* Section Tabs */}
+          <div
+            role="tablist"
+            aria-label={`${meta.label} settings sections`}
+            className="order-3 sm:order-2 w-full sm:w-auto flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-950/80 border border-slate-800/90 overflow-x-auto no-scrollbar"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === 'effect'}
+              onClick={() => setActiveTab('effect')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                effectiveTab === 'effect'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Effect
+            </button>
+
+            {hasPathTab && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'path'}
+                onClick={() => setActiveTab('path')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  effectiveTab === 'path'
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>Path</span>
+                {activePathKfCount > 0 && (
+                  <span className="ml-1 font-mono-tabular text-[10px] text-cyan-300">
+                    · {activePathKfCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === 'timing'}
+              onClick={() => setActiveTab('timing')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                effectiveTab === 'timing'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Mix &amp; Timing</span>
+              {timingBadgeCount > 0 && (
+                <span className="ml-1 font-mono-tabular text-[10px] text-cyan-300">
+                  · {timingBadgeCount}
+                </span>
+              )}
+            </button>
+
+            {hasPostFxTab && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'postfx'}
+                onClick={() => setActiveTab('postfx')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  effectiveTab === 'postfx'
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>Post-FX</span>
+                {activePostFxCount > 0 && (
+                  <span className="ml-1 font-mono-tabular text-[10px] text-amber-300">
+                    · {activePostFxCount}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* Compact Clip Actions */}
+          <div className="order-2 sm:order-3 flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => onUpdateClip(editingClip.id, { muted: !isMuted })}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition inline-flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                 isMuted
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  : 'bg-slate-900/80 border-slate-700/60 text-slate-300 hover:text-cyan-200'
+                  ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                  : 'bg-slate-900/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
               }`}
             >
               {isMuted ? (
@@ -634,10 +748,10 @@ export function TimelineClipEditor({
                 type="button"
                 onClick={() => onResetClip(editingClip.id)}
                 title="Reset clip settings to defaults"
-                className="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 text-[11px] font-medium text-slate-300 hover:text-cyan-200 transition inline-flex items-center gap-1 cursor-pointer"
+                aria-label="Reset clip settings"
+                className="p-1.5 rounded-lg bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-cyan-200 transition cursor-pointer"
               >
-                <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                <span>Reset</span>
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
 
@@ -647,10 +761,9 @@ export function TimelineClipEditor({
                 onClick={() => onDuplicateClip(editingClip.id)}
                 title="Duplicate effect clip"
                 aria-label={`Duplicate ${meta.label} clip`}
-                className="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-cyan-500/20 border border-slate-700/60 hover:border-cyan-400/50 text-[11px] font-medium text-slate-300 hover:text-cyan-200 transition inline-flex items-center gap-1 cursor-pointer"
+                className="p-1.5 rounded-lg bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-cyan-200 transition cursor-pointer"
               >
-                <Copy className="w-3 h-3" aria-hidden="true" />
-                <span>Duplicate</span>
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
 
@@ -659,7 +772,7 @@ export function TimelineClipEditor({
               onClick={() => onDeleteClip(editingClip.id)}
               title="Delete clip"
               aria-label={`Delete ${meta.label} clip`}
-              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-rose-500/20 border border-slate-700/60 hover:border-rose-400/50 text-slate-300 hover:text-rose-200 transition cursor-pointer"
+              className="p-1.5 rounded-lg bg-slate-900/60 hover:bg-rose-500/20 border border-slate-800 hover:border-rose-400/40 text-slate-400 hover:text-rose-200 transition cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -668,370 +781,394 @@ export function TimelineClipEditor({
               type="button"
               onClick={onClose}
               aria-label="Close clip settings"
-              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 text-slate-300 hover:text-white transition cursor-pointer"
+              className="p-1.5 rounded-lg bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="mt-3 flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col md:flex-row items-start gap-3.5">
-          <ClipMiniPreview
-            audioEngine={audioEngine}
-            audioTrackTitle={audioTrackTitle}
-            clip={editingClip}
-            defaultTheme={defaultTheme}
-            defaultTunnelEffects={defaultTunnelEffects}
-            selectedKeyframe={activeTunnelKf}
-            selectedParamKeyframeTime={selectedParamKfTime}
-            customVectorModels={customVectorModels}
-            customMilkdropPresets={customMilkdropPresets}
-            customFractalImages={customFractalImages}
-          />
-          <ClipKeyframeContext.Provider value={kfContextValue}>
-          <div className="flex-1 min-w-0 w-full flex flex-wrap items-center gap-3">
-          {/* Intensity */}
-          <AnimatableSlider
-            label="Intensity"
-            ariaLabel={`${meta.label} intensity`}
-            paramKey="intensity"
-            clip={editingClip}
-            onUpdateClip={onUpdateClip}
-            min={0.2}
-            max={2.0}
-            step={0.05}
-            value={intensity}
-            formatValue={(v) => `${Math.round(v * 100)}%`}
-            sliderWidthClass="w-24"
-            valueWidthClass="w-8"
-          />
-
-          {/* Audio Reactivity (for reactive effects and scroller when audio target active) */}
-          {(!isScrollerClip || (editingClip.scrollerAudioTarget ?? 'none') !== 'none') && (
-            <>
-              <AnimatableSlider
-                label="Reactivity"
-                ariaLabel={`${meta.label} audio reactivity`}
-                paramKey="reactivity"
-                clip={editingClip}
-                onUpdateClip={onUpdateClip}
-                min={0.2}
-                max={2.0}
-                step={0.05}
-                value={reactivity}
-                formatValue={(v) => `${v.toFixed(1)}x`}
-                sliderWidthClass="w-24"
-                valueWidthClass="w-8"
-              />
-
-              {(() => {
-                const isBeatSynced = Boolean(
-                  editingClip.beatSync || editingClip.spikeBallBeatSync,
-                );
-                return (
-                  <button
-                    type="button"
-                    aria-pressed={isBeatSynced}
-                    onClick={() =>
-                      onUpdateClip(editingClip.id, {
-                        beatSync: isBeatSynced ? undefined : true,
-                        ...(editingClip.spikeBallBeatSync !== undefined
-                          ? { spikeBallBeatSync: undefined }
-                          : {}),
-                      })
-                    }
-                    title={`Sync ${meta.label} pulses and reactions to the track beat`}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                      isBeatSynced
-                        ? 'bg-pink-500/25 text-pink-200 border-pink-400/40'
-                        : 'bg-slate-900/80 text-slate-300 border-slate-700/60 hover:text-white'
-                    }`}
-                  >
-                    <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Beat Sync</span>
-                  </button>
-                );
-              })()}
-            </>
-          )}
-
-          {/* Color Palette Override */}
-          <label className="flex items-center gap-2 text-xs text-slate-300 bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400">Palette</span>
-            <select
-              aria-label={`${meta.label} color palette`}
-              value={editingClip.theme ?? 'inherit'}
-              onChange={(e) => {
-                const val = e.target.value;
-                onUpdateClip(editingClip.id, {
-                  theme: val === 'inherit' ? undefined : (val as ThemeId),
-                });
-              }}
-              className="bg-transparent text-cyan-200 text-xs font-medium focus-visible:outline-none cursor-pointer"
-            >
-              <option value="inherit" className="bg-slate-950 text-slate-100">
-                Scene Default
-              </option>
-              {Object.values(THEME_PALETTES).map((p) => (
-                <option key={p.id} value={p.id} className="bg-slate-950 text-slate-100">
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {/* Start / End Range */}
-          <div className="flex items-center gap-1.5 text-xs font-mono-tabular text-slate-300 bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400 font-sans">Span</span>
-            <input
-              type="number"
-              aria-label="Clip start percentage"
-              min={Number(minBound.toFixed(2))}
-              max={Number((editingClip.end - MIN_CLIP_SPAN).toFixed(2))}
-              step={0.1}
-              value={Number(editingClip.start.toFixed(2))}
-              onChange={(e) => handleStartChange(parseFloat(e.target.value))}
-              className="w-13 bg-slate-950/90 border border-slate-700/70 rounded px-1 py-0.5 text-center text-cyan-200 focus-visible:outline-1 focus-visible:outline-cyan-300"
+        <div className="mt-3 flex-1 min-h-0 flex flex-col md:flex-row md:items-stretch gap-4 overflow-hidden">
+          <div className="shrink-0 flex flex-col items-center md:items-start md:self-start pb-2.5 md:pb-0 border-b border-slate-800/80 md:border-b-0 md:border-r md:pr-4">
+            <ClipMiniPreview
+              audioEngine={audioEngine}
+              audioTrackTitle={audioTrackTitle}
+              clip={editingClip}
+              defaultTheme={defaultTheme}
+              defaultTunnelEffects={defaultTunnelEffects}
+              selectedKeyframe={activeTunnelKf}
+              selectedParamKeyframeTime={selectedParamKfTime}
+              customVectorModels={customVectorModels}
+              customMilkdropPresets={customMilkdropPresets}
+              customFractalImages={customFractalImages}
             />
-            <span className="text-slate-500">%–</span>
-            <input
-              type="number"
-              aria-label="Clip end percentage"
-              min={Number((editingClip.start + MIN_CLIP_SPAN).toFixed(2))}
-              max={Number(maxBound.toFixed(2))}
-              step={0.1}
-              value={Number(editingClip.end.toFixed(2))}
-              onChange={(e) => handleEndChange(parseFloat(e.target.value))}
-              className="w-13 bg-slate-950/90 border border-slate-700/70 rounded px-1 py-0.5 text-center text-cyan-200 focus-visible:outline-1 focus-visible:outline-cyan-300"
-            />
-            <span className="text-slate-500">%</span>
-            <button
-              type="button"
-              disabled={editingClip.start <= 0 && editingClip.end >= 100}
-              onClick={() => onSpanFullTrack(editingClip.id)}
-              title="Span this effect across the full track length (0%–100%)"
-              aria-label={`Span ${meta.label} to full track length`}
-              className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-800/90 hover:bg-cyan-500/25 border border-slate-700/70 hover:border-cyan-400/50 text-[10px] font-sans font-semibold text-slate-200 hover:text-cyan-200 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
-            >
-              <MoveHorizontal className="w-3 h-3" aria-hidden="true" />
-              <span>Full</span>
-            </button>
+            <p className="hidden md:block mt-2 text-[10px] text-slate-500">
+              Live preview · Main canvas paused
+            </p>
           </div>
 
-          {/* Fade In / Fade Out */}
-          <label className="flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400 font-sans">Fade In</span>
-            <input
-              type="range"
-              aria-label={`${meta.label} fade in`}
-              title="Double-click to reset to default (0)"
-              min={0}
-              max={Math.round(clipSpan * 100) / 100}
-              step={0.1}
-              value={fadeIn}
-              onChange={(e) => handleFadeInChange(parseFloat(e.target.value))}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                handleFadeInChange(0);
-              }}
-              className="subspace-range w-20 focus-visible:outline-2 focus-visible:outline-cyan-300"
-            />
-            <span className="min-w-8 text-right text-cyan-300 whitespace-nowrap">
-              {formatFadeValue(fadeIn)}
-            </span>
-          </label>
-
-          <label className="flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-700/60">
-            <span className="text-slate-400 font-sans">Fade Out</span>
-            <input
-              type="range"
-              aria-label={`${meta.label} fade out`}
-              title="Double-click to reset to default (0)"
-              min={0}
-              max={Math.round(clipSpan * 100) / 100}
-              step={0.1}
-              value={fadeOut}
-              onChange={(e) => handleFadeOutChange(parseFloat(e.target.value))}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                handleFadeOutChange(0);
-              }}
-              className="subspace-range w-20 focus-visible:outline-2 focus-visible:outline-cyan-300"
-            />
-            <span className="min-w-8 text-right text-cyan-300 whitespace-nowrap">
-              {formatFadeValue(fadeOut)}
-            </span>
-          </label>
-
-          {/* Per-Effect Marker Triggers */}
-          {(() => {
-            const sortedMarkers = [...audioMarkers].sort((a, b) => a.percent - b.percent);
-            const triggerOptions = getEffectMarkerTriggerOptions(editingClip.effectKey);
-            const resolvedAction =
-              editingClip.markerTriggerAction ??
-              getDefaultEffectMarkerTriggerAction(editingClip.effectKey);
-            const selectedIds = editingClip.markerTriggerIds ?? [];
-            const validSelectedIds = selectedIds.filter((id) =>
-              sortedMarkers.some((m) => m.id === id),
-            );
-            const hasActiveTriggers = validSelectedIds.length > 0;
-
-            const toggleMarkerTrigger = (markerId: string) => {
-              const exists = validSelectedIds.includes(markerId);
-              const nextIds = exists
-                ? validSelectedIds.filter((id) => id !== markerId)
-                : [...validSelectedIds, markerId];
-              onUpdateClip(editingClip.id, {
-                markerTriggerIds: nextIds.length > 0 ? nextIds : undefined,
-                markerTriggerAction:
-                  nextIds.length > 0
-                    ? editingClip.markerTriggerAction ??
-                      getDefaultEffectMarkerTriggerAction(editingClip.effectKey)
-                    : undefined,
-              });
-            };
-
-            const formatMarkerTime = (pct: number) => {
-              if (trackDuration <= 0) return `${pct.toFixed(1)}%`;
-              const sec = (pct / 100) * trackDuration;
-              const m = Math.floor(sec / 60);
-              const s = Math.floor(sec % 60);
-              const tenths = Math.floor((sec % 1) * 10);
-              return `${m}:${s < 10 ? '0' : ''}${s}.${tenths}`;
-            };
-
-            return (
-              <div
-                role="group"
-                aria-label={`${meta.label} marker triggers`}
-                className={`w-full flex flex-wrap items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-xl border ${
-                  hasActiveTriggers
-                    ? 'bg-fuchsia-950/35 border-fuchsia-400/45 text-fuchsia-100'
-                    : 'bg-slate-900/80 border-slate-700/60 text-slate-300'
-                }`}
-              >
-                <div className="inline-flex items-center gap-1.5 shrink-0">
-                  <Zap
-                    className={`w-3.5 h-3.5 ${
-                      hasActiveTriggers ? 'text-fuchsia-300' : 'text-slate-400'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span className="text-slate-300 font-medium">Trigger On Markers</span>
+          <ClipKeyframeContext.Provider value={kfContextValue}>
+          <div className="flex-1 min-w-0 min-h-0 max-h-full w-full overflow-y-auto pr-1">
+          {effectiveTab === 'timing' && (
+            <div className="w-full divide-y divide-slate-800/80 pb-2">
+              {/* Section 1: Audio & Palette */}
+              <div className="pb-3.5 space-y-2.5">
+                <div className="text-[11px] font-medium text-slate-400">
+                  Audio &amp; Palette
                 </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <AnimatableSlider
+                    label="Intensity"
+                    ariaLabel={`${meta.label} intensity`}
+                    paramKey="intensity"
+                    clip={editingClip}
+                    onUpdateClip={onUpdateClip}
+                    min={0.2}
+                    max={2.0}
+                    step={0.05}
+                    value={intensity}
+                    formatValue={(v) => `${Math.round(v * 100)}%`}
+                    sliderWidthClass="w-24"
+                    valueWidthClass="w-8"
+                  />
 
-                {triggerOptions.length > 1 ? (
-                  <select
-                    aria-label={`${meta.label} marker trigger action`}
-                    value={resolvedAction}
-                    onChange={(e) =>
-                      onUpdateClip(editingClip.id, {
-                        markerTriggerAction: e.target.value as EffectMarkerTriggerAction,
-                      })
-                    }
-                    className="bg-slate-950/90 border border-slate-700/70 rounded-lg px-2 py-0.5 text-[11px] font-medium text-fuchsia-200 focus:outline-none focus:border-fuchsia-400/60 cursor-pointer"
-                  >
-                    {triggerOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id} className="bg-slate-950 text-slate-100">
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="px-1.5 py-0.5 rounded-md bg-slate-950/75 border border-slate-700/60 text-[10px] font-medium text-fuchsia-200/90">
-                    {triggerOptions[0].label}
-                  </span>
-                )}
+                  {(!isScrollerClip || (editingClip.scrollerAudioTarget ?? 'none') !== 'none') && (
+                    <>
+                      <AnimatableSlider
+                        label="Reactivity"
+                        ariaLabel={`${meta.label} audio reactivity`}
+                        paramKey="reactivity"
+                        clip={editingClip}
+                        onUpdateClip={onUpdateClip}
+                        min={0.2}
+                        max={2.0}
+                        step={0.05}
+                        value={reactivity}
+                        formatValue={(v) => `${v.toFixed(1)}x`}
+                        sliderWidthClass="w-24"
+                        valueWidthClass="w-8"
+                      />
 
-                {sortedMarkers.length === 0 ? (
-                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
-                    <span>No markers placed yet.</span>
-                    {onOpenMarkerModal && (
-                      <button
-                        type="button"
-                        onClick={onOpenMarkerModal}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-[11px] font-semibold text-amber-200 transition cursor-pointer"
-                      >
-                        <Flag className="w-3 h-3" aria-hidden="true" />
-                        <span>Add Markers</span>
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {sortedMarkers.map((marker, idx) => {
-                        const isSelected = validSelectedIds.includes(marker.id);
-                        const inClipSpan =
-                          marker.percent >= editingClip.start - 0.05 &&
-                          marker.percent <= editingClip.end + 0.05;
-                        const labelText = marker.label?.trim()
-                          ? `#${idx + 1} ${marker.label.trim().slice(0, 14)}`
-                          : `#${idx + 1}`;
+                      {(() => {
+                        const isBeatSynced = Boolean(
+                          editingClip.beatSync || editingClip.spikeBallBeatSync,
+                        );
                         return (
                           <button
-                            key={marker.id}
                             type="button"
-                            aria-pressed={isSelected}
-                            onClick={() => toggleMarkerTrigger(marker.id)}
-                            title={`${labelText} at ${formatMarkerTime(marker.percent)} (${marker.percent.toFixed(1)}%)${
-                              inClipSpan ? '' : ' · Outside current clip span'
-                            }`}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-mono-tabular font-medium transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-fuchsia-500/30 border-fuchsia-300/70 text-fuchsia-100 shadow-sm'
-                                : inClipSpan
-                                  ? 'bg-slate-950/80 border-slate-700/70 text-slate-300 hover:border-fuchsia-400/50 hover:text-fuchsia-200'
-                                  : 'bg-slate-950/45 border-slate-800/80 text-slate-500 hover:border-slate-600 hover:text-slate-300'
+                            aria-pressed={isBeatSynced}
+                            onClick={() =>
+                              onUpdateClip(editingClip.id, {
+                                beatSync: isBeatSynced ? undefined : true,
+                                ...(editingClip.spikeBallBeatSync !== undefined
+                                  ? { spikeBallBeatSync: undefined }
+                                  : {}),
+                              })
+                            }
+                            title={`Sync ${meta.label} pulses and reactions to the track beat`}
+                            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                              isBeatSynced
+                                ? 'bg-pink-500/20 text-pink-200 border-pink-400/45'
+                                : 'bg-slate-900/55 text-slate-300 border-slate-800/90 hover:text-white hover:border-slate-700'
                             }`}
                           >
-                            <span>{labelText}</span>
-                            <span className="text-[9px] opacity-70">
-                              {formatMarkerTime(marker.percent)}
-                            </span>
+                            <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Beat Sync</span>
                           </button>
                         );
-                      })}
-                    </div>
+                      })()}
+                    </>
+                  )}
 
-                    <div className="ml-auto inline-flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const allIds = sortedMarkers.map((m) => m.id);
-                          onUpdateClip(editingClip.id, {
-                            markerTriggerIds: allIds,
-                            markerTriggerAction:
-                              editingClip.markerTriggerAction ??
-                              getDefaultEffectMarkerTriggerAction(editingClip.effectKey),
-                          });
-                        }}
-                        disabled={validSelectedIds.length === sortedMarkers.length}
-                        className="px-1.5 py-0.5 rounded-md bg-slate-800/90 hover:bg-fuchsia-500/20 border border-slate-700/70 text-[10px] font-medium text-slate-300 hover:text-fuchsia-200 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
-                      >
-                        All
-                      </button>
-                      {hasActiveTriggers && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateClip(editingClip.id, {
-                              markerTriggerIds: undefined,
-                              markerTriggerAction: undefined,
-                            })
-                          }
-                          className="px-1.5 py-0.5 rounded-md bg-slate-800/90 hover:bg-rose-500/20 border border-slate-700/70 text-[10px] font-medium text-slate-300 hover:text-rose-200 transition cursor-pointer"
-                        >
-                          Clear
-                        </button>
+                  <label className="flex items-center gap-2 text-xs text-slate-300 bg-slate-900/55 px-2.5 py-1.5 rounded-lg border border-slate-800/90">
+                    <span className="text-slate-400">Palette</span>
+                    <select
+                      aria-label={`${meta.label} color palette`}
+                      value={editingClip.theme ?? 'inherit'}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onUpdateClip(editingClip.id, {
+                          theme: val === 'inherit' ? undefined : (val as ThemeId),
+                        });
+                      }}
+                      className="bg-transparent text-cyan-200 text-xs font-medium focus-visible:outline-none cursor-pointer"
+                    >
+                      <option value="inherit" className="bg-slate-950 text-slate-100">
+                        Scene Default
+                      </option>
+                      {Object.values(THEME_PALETTES).map((p) => (
+                        <option key={p.id} value={p.id} className="bg-slate-950 text-slate-100">
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              {/* Section 2: Clip Timing & Fades */}
+              <div className="py-3.5 space-y-2.5">
+                <div className="text-[11px] font-medium text-slate-400">
+                  Timing &amp; Fades
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-mono-tabular text-slate-300 bg-slate-900/55 px-2.5 py-1.5 rounded-lg border border-slate-800/90">
+                    <span className="text-slate-400 font-sans">Span</span>
+                    <input
+                      type="number"
+                      aria-label="Clip start percentage"
+                      min={Number(minBound.toFixed(2))}
+                      max={Number((editingClip.end - MIN_CLIP_SPAN).toFixed(2))}
+                      step={0.1}
+                      value={Number(editingClip.start.toFixed(2))}
+                      onChange={(e) => handleStartChange(parseFloat(e.target.value))}
+                      className="w-13 bg-slate-950/90 border border-slate-800 rounded px-1 py-0.5 text-center text-cyan-200 focus-visible:outline-1 focus-visible:outline-cyan-300"
+                    />
+                    <span className="text-slate-500">%–</span>
+                    <input
+                      type="number"
+                      aria-label="Clip end percentage"
+                      min={Number((editingClip.start + MIN_CLIP_SPAN).toFixed(2))}
+                      max={Number(maxBound.toFixed(2))}
+                      step={0.1}
+                      value={Number(editingClip.end.toFixed(2))}
+                      onChange={(e) => handleEndChange(parseFloat(e.target.value))}
+                      className="w-13 bg-slate-950/90 border border-slate-800 rounded px-1 py-0.5 text-center text-cyan-200 focus-visible:outline-1 focus-visible:outline-cyan-300"
+                    />
+                    <span className="text-slate-500">%</span>
+                    <button
+                      type="button"
+                      disabled={editingClip.start <= 0 && editingClip.end >= 100}
+                      onClick={() => onSpanFullTrack(editingClip.id)}
+                      title="Span this effect across the full track length (0%–100%)"
+                      aria-label={`Span ${meta.label} to full track length`}
+                      className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-cyan-500/20 border border-slate-700/70 hover:border-cyan-400/50 text-[10px] font-sans font-medium text-slate-200 hover:text-cyan-200 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
+                    >
+                      <MoveHorizontal className="w-3 h-3" aria-hidden="true" />
+                      <span>Full</span>
+                    </button>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/55 px-2.5 py-1.5 rounded-lg border border-slate-800/90">
+                    <span className="text-slate-400 font-sans">Fade In</span>
+                    <input
+                      type="range"
+                      aria-label={`${meta.label} fade in`}
+                      title="Double-click to reset to default (0)"
+                      min={0}
+                      max={Math.round(clipSpan * 100) / 100}
+                      step={0.1}
+                      value={fadeIn}
+                      onChange={(e) => handleFadeInChange(parseFloat(e.target.value))}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        handleFadeInChange(0);
+                      }}
+                      className="subspace-range w-20 focus-visible:outline-2 focus-visible:outline-cyan-300"
+                    />
+                    <span className="min-w-8 text-right text-cyan-300 whitespace-nowrap">
+                      {formatFadeValue(fadeIn)}
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-900/55 px-2.5 py-1.5 rounded-lg border border-slate-800/90">
+                    <span className="text-slate-400 font-sans">Fade Out</span>
+                    <input
+                      type="range"
+                      aria-label={`${meta.label} fade out`}
+                      title="Double-click to reset to default (0)"
+                      min={0}
+                      max={Math.round(clipSpan * 100) / 100}
+                      step={0.1}
+                      value={fadeOut}
+                      onChange={(e) => handleFadeOutChange(parseFloat(e.target.value))}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        handleFadeOutChange(0);
+                      }}
+                      className="subspace-range w-20 focus-visible:outline-2 focus-visible:outline-cyan-300"
+                    />
+                    <span className="min-w-8 text-right text-cyan-300 whitespace-nowrap">
+                      {formatFadeValue(fadeOut)}
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Section 3: Per-Effect Marker Triggers */}
+              {(() => {
+                const sortedMarkers = [...audioMarkers].sort((a, b) => a.percent - b.percent);
+                const triggerOptions = getEffectMarkerTriggerOptions(editingClip.effectKey);
+                const resolvedAction =
+                  editingClip.markerTriggerAction ??
+                  getDefaultEffectMarkerTriggerAction(editingClip.effectKey);
+                const selectedIds = editingClip.markerTriggerIds ?? [];
+                const validSelectedIds = selectedIds.filter((id) =>
+                  sortedMarkers.some((m) => m.id === id),
+                );
+                const hasActiveTriggers = validSelectedIds.length > 0;
+
+                const toggleMarkerTrigger = (markerId: string) => {
+                  const exists = validSelectedIds.includes(markerId);
+                  const nextIds = exists
+                    ? validSelectedIds.filter((id) => id !== markerId)
+                    : [...validSelectedIds, markerId];
+                  onUpdateClip(editingClip.id, {
+                    markerTriggerIds: nextIds.length > 0 ? nextIds : undefined,
+                    markerTriggerAction:
+                      nextIds.length > 0
+                        ? editingClip.markerTriggerAction ??
+                          getDefaultEffectMarkerTriggerAction(editingClip.effectKey)
+                        : undefined,
+                  });
+                };
+
+                const formatMarkerTime = (pct: number) => {
+                  if (trackDuration <= 0) return `${pct.toFixed(1)}%`;
+                  const sec = (pct / 100) * trackDuration;
+                  const m = Math.floor(sec / 60);
+                  const s = Math.floor(sec % 60);
+                  const tenths = Math.floor((sec % 1) * 10);
+                  return `${m}:${s < 10 ? '0' : ''}${s}.${tenths}`;
+                };
+
+                return (
+                  <div
+                    role="group"
+                    aria-label={`${meta.label} marker triggers`}
+                    className="pt-3.5 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-2">
+                        <Zap
+                          className={`w-3.5 h-3.5 ${
+                            hasActiveTriggers ? 'text-fuchsia-300' : 'text-slate-500'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="text-[11px] font-medium text-slate-400">
+                          Marker Triggers
+                        </span>
+                        {triggerOptions.length > 1 ? (
+                          <select
+                            aria-label={`${meta.label} marker trigger action`}
+                            value={resolvedAction}
+                            onChange={(e) =>
+                              onUpdateClip(editingClip.id, {
+                                markerTriggerAction: e.target.value as EffectMarkerTriggerAction,
+                              })
+                            }
+                            className="bg-slate-900/80 border border-slate-800 rounded-md px-2 py-0.5 text-[11px] font-medium text-fuchsia-200 focus:outline-none focus:border-fuchsia-400/60 cursor-pointer"
+                          >
+                            {triggerOptions.map((opt) => (
+                              <option key={opt.id} value={opt.id} className="bg-slate-950 text-slate-100">
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-[11px] text-fuchsia-200/85">
+                            · {triggerOptions[0].label}
+                          </span>
+                        )}
+                      </div>
+
+                      {sortedMarkers.length > 0 && (
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allIds = sortedMarkers.map((m) => m.id);
+                              onUpdateClip(editingClip.id, {
+                                markerTriggerIds: allIds,
+                                markerTriggerAction:
+                                  editingClip.markerTriggerAction ??
+                                  getDefaultEffectMarkerTriggerAction(editingClip.effectKey),
+                              });
+                            }}
+                            disabled={validSelectedIds.length === sortedMarkers.length}
+                            className="px-2 py-0.5 rounded bg-slate-900/70 hover:bg-slate-800 border border-slate-800 text-[10px] font-medium text-slate-300 hover:text-fuchsia-200 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
+                          >
+                            All
+                          </button>
+                          {hasActiveTriggers && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateClip(editingClip.id, {
+                                  markerTriggerIds: undefined,
+                                  markerTriggerAction: undefined,
+                                })
+                              }
+                              className="px-2 py-0.5 rounded bg-slate-900/70 hover:bg-rose-500/20 border border-slate-800 text-[10px] font-medium text-slate-300 hover:text-rose-200 transition cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
-                  </>
-                )}
-              </div>
-            );
-          })()}
 
+                    {sortedMarkers.length === 0 ? (
+                      <div className="flex items-center gap-2.5 text-xs text-slate-400">
+                        <span>No cue markers placed on this track yet.</span>
+                        {onOpenMarkerModal && (
+                          <button
+                            type="button"
+                            onClick={onOpenMarkerModal}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-medium text-amber-200 transition cursor-pointer"
+                          >
+                            <Flag className="w-3 h-3" aria-hidden="true" />
+                            <span>Add Markers</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {sortedMarkers.map((marker, idx) => {
+                          const isSelected = validSelectedIds.includes(marker.id);
+                          const inClipSpan =
+                            marker.percent >= editingClip.start - 0.05 &&
+                            marker.percent <= editingClip.end + 0.05;
+                          const labelText = marker.label?.trim()
+                            ? `#${idx + 1} ${marker.label.trim().slice(0, 14)}`
+                            : `#${idx + 1}`;
+                          return (
+                            <button
+                              key={marker.id}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => toggleMarkerTrigger(marker.id)}
+                              title={`${labelText} at ${formatMarkerTime(marker.percent)} (${marker.percent.toFixed(1)}%)${
+                                inClipSpan ? '' : ' · Outside current clip span'
+                              }`}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono-tabular font-medium transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-fuchsia-500/25 border-fuchsia-400/60 text-fuchsia-100'
+                                  : inClipSpan
+                                    ? 'bg-slate-900/65 border-slate-800 text-slate-300 hover:border-fuchsia-400/50 hover:text-fuchsia-200'
+                                    : 'bg-slate-950/40 border-slate-800/70 text-slate-500 hover:border-slate-700 hover:text-slate-300'
+                              }`}
+                            >
+                              <span>{labelText}</span>
+                              <span className="text-[10px] opacity-65">
+                                {formatMarkerTime(marker.percent)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {(effectiveTab === 'effect' || effectiveTab === 'path') && (
+          <div className="w-full flex flex-wrap items-start gap-2.5 pb-2">
+          {effectiveTab === 'effect' && (
+          <>
           {/* Surface Material / Texture Style for Tunnel & Portal Clips */}
           {supportsSurface && (
             <div
@@ -1339,50 +1476,699 @@ export function TimelineClipEditor({
                     </button>}
                 />
 
-                <div className="flex items-center gap-1.5 text-xs text-slate-200 bg-slate-900/80 px-2.5 py-1 rounded-xl border border-slate-700/60">
-                  <span className="text-slate-400">Primary</span>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateClip(editingClip.id, { tunnelPrimaryColor: undefined })}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
-                      editingClip.tunnelPrimaryColor === undefined
-                        ? 'bg-slate-700/80 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Auto
-                  </button>
-                  <input
-                    type="color"
-                    aria-label="Tunnel primary color"
-                    value={editingClip.tunnelPrimaryColor ?? '#00f0ff'}
-                    onChange={(e) =>
-                      onUpdateClip(editingClip.id, { tunnelPrimaryColor: e.target.value })
+                {(() => {
+                  const rawColorKfs = editingClip.tunnelColorKeyframes ?? [];
+                  const sortedColorKfs = [...rawColorKfs].sort((a, b) => a.time - b.time);
+                  const hasColorKfs = sortedColorKfs.length > 0;
+                  const activeColorKf = hasColorKfs
+                    ? sortedColorKfs.find((k) => k.id === selectedColorKfId) ?? sortedColorKfs[0]
+                    : null;
+                  const activeColorKfIdx = activeColorKf
+                    ? sortedColorKfs.findIndex((k) => k.id === activeColorKf.id)
+                    : -1;
+
+                  const playheadGlobalPct =
+                    trackDuration > 0 ? (currentTime / trackDuration) * 100 : 0;
+                  const playheadClipPct = Math.max(
+                    0,
+                    Math.min(100, ((playheadGlobalPct - editingClip.start) / clipSpan) * 100),
+                  );
+                  const isPlayheadInClip =
+                    trackDuration > 0 &&
+                    playheadGlobalPct >= editingClip.start &&
+                    playheadGlobalPct <= editingClip.end;
+
+                  const defaultPal = THEME_PALETTES[editingClip.theme ?? defaultTheme];
+                  const fallbackPrimary = `#${defaultPal.tunnelHex.toString(16).padStart(6, '0')}`;
+                  const fallbackAccent = `#${defaultPal.accentHex.toString(16).padStart(6, '0')}`;
+
+                  const curColorMode: TunnelColorMode = activeColorKf
+                    ? activeColorKf.colorMode
+                    : editingClip.tunnelColorMode ??
+                      (editingClip.tunnelPrimaryColor ||
+                      editingClip.tunnelAccentColor ||
+                      editingClip.tunnelWallBaseColor
+                        ? 'custom'
+                        : 'theme');
+                  const curPrimary = activeColorKf
+                    ? activeColorKf.primaryColor
+                    : editingClip.tunnelPrimaryColor ?? fallbackPrimary;
+                  const curAccent = activeColorKf
+                    ? activeColorKf.accentColor
+                    : editingClip.tunnelAccentColor ?? fallbackAccent;
+                  const curWallBase = activeColorKf
+                    ? activeColorKf.wallBaseColor
+                    : editingClip.tunnelWallBaseColor ?? '#ffffff';
+                  const curHueShift = activeColorKf
+                    ? activeColorKf.hueShift
+                    : editingClip.tunnelHueShift ?? 0;
+
+                  const updateActiveColor = (
+                    patch: Partial<Omit<TunnelColorKeyframe, 'id' | 'time'>> & {
+                      resetPrimary?: boolean;
+                      resetAccent?: boolean;
+                      resetWallBase?: boolean;
+                    },
+                  ) => {
+                    if (activeColorKf) {
+                      const nextKfs = rawColorKfs.map((k) =>
+                        k.id === activeColorKf.id
+                          ? {
+                              ...k,
+                              colorMode: patch.colorMode ?? k.colorMode,
+                              primaryColor: patch.resetPrimary
+                                ? fallbackPrimary
+                                : (patch.primaryColor ?? k.primaryColor),
+                              accentColor: patch.resetAccent
+                                ? fallbackAccent
+                                : (patch.accentColor ?? k.accentColor),
+                              wallBaseColor: patch.resetWallBase
+                                ? '#ffffff'
+                                : (patch.wallBaseColor ?? k.wallBaseColor),
+                              hueShift: patch.hueShift ?? k.hueShift,
+                              easing: patch.easing ?? k.easing,
+                            }
+                          : k,
+                      );
+                      onUpdateClip(editingClip.id, { tunnelColorKeyframes: nextKfs });
+                    } else {
+                      const clipPatch: Partial<TimelineEffectClip> = {};
+                      if (patch.colorMode !== undefined) {
+                        clipPatch.tunnelColorMode =
+                          patch.colorMode === 'theme' ? undefined : patch.colorMode;
+                      }
+                      if (patch.resetPrimary) {
+                        clipPatch.tunnelPrimaryColor = undefined;
+                      } else if (patch.primaryColor !== undefined) {
+                        clipPatch.tunnelPrimaryColor = patch.primaryColor;
+                        if (!editingClip.tunnelColorMode && patch.colorMode === undefined) {
+                          clipPatch.tunnelColorMode = 'custom';
+                        }
+                      }
+                      if (patch.resetAccent) {
+                        clipPatch.tunnelAccentColor = undefined;
+                      } else if (patch.accentColor !== undefined) {
+                        clipPatch.tunnelAccentColor = patch.accentColor;
+                        if (!editingClip.tunnelColorMode && patch.colorMode === undefined) {
+                          clipPatch.tunnelColorMode = 'custom';
+                        }
+                      }
+                      if (patch.resetWallBase) {
+                        clipPatch.tunnelWallBaseColor = undefined;
+                      } else if (patch.wallBaseColor !== undefined) {
+                        clipPatch.tunnelWallBaseColor = patch.wallBaseColor;
+                        if (!editingClip.tunnelColorMode && patch.colorMode === undefined) {
+                          clipPatch.tunnelColorMode = 'custom';
+                        }
+                      }
+                      if (patch.hueShift !== undefined) {
+                        clipPatch.tunnelHueShift =
+                          Math.abs(patch.hueShift) < 0.5 ? undefined : patch.hueShift;
+                      }
+                      onUpdateClip(editingClip.id, clipPatch);
                     }
-                    className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
-                  />
-                  <span className="text-slate-400 ml-1">Accent</span>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateClip(editingClip.id, { tunnelAccentColor: undefined })}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
-                      editingClip.tunnelAccentColor === undefined
-                        ? 'bg-slate-700/80 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Auto
-                  </button>
-                  <input
-                    type="color"
-                    aria-label="Tunnel accent color"
-                    value={editingClip.tunnelAccentColor ?? '#ff007f'}
-                    onChange={(e) =>
-                      onUpdateClip(editingClip.id, { tunnelAccentColor: e.target.value })
+                  };
+
+                  const selectColorKf = (kf: TunnelColorKeyframe) => {
+                    setSelectedColorKfId(kf.id);
+                    setSelectedParamKfTime(kf.time);
+                    onSeek?.(editingClip.start + (kf.time / 100) * clipSpan);
+                  };
+
+                  const handleAddColorKeyframe = (explicitClipPct?: number) => {
+                    const targetPct =
+                      explicitClipPct !== undefined
+                        ? Math.round(Math.max(0, Math.min(100, explicitClipPct)) * 10) / 10
+                        : isPlayheadInClip
+                          ? Math.round(playheadClipPct * 10) / 10
+                          : !hasColorKfs
+                            ? 0
+                            : sortedColorKfs[sortedColorKfs.length - 1].time < 95
+                              ? Math.min(
+                                  100,
+                                  Math.round(
+                                    (sortedColorKfs[sortedColorKfs.length - 1].time + 25) * 10,
+                                  ) / 10,
+                                )
+                              : Math.round(
+                                  ((sortedColorKfs[0].time +
+                                    sortedColorKfs[sortedColorKfs.length - 1].time) /
+                                    2) *
+                                    10,
+                                ) / 10;
+
+                    const makeId = () =>
+                      `ckf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+                    if (!hasColorKfs) {
+                      const baseMode: TunnelColorMode =
+                        curColorMode === 'theme' ? 'custom' : curColorMode;
+                      const baseSettings = {
+                        colorMode: baseMode,
+                        primaryColor: curPrimary,
+                        accentColor: curAccent,
+                        wallBaseColor: curWallBase,
+                        hueShift: curHueShift,
+                        easing: 'smooth' as ParamKeyframeEasing,
+                      };
+                      if (targetPct > 3) {
+                        const kfStart: TunnelColorKeyframe = {
+                          id: makeId(),
+                          time: 0,
+                          ...baseSettings,
+                        };
+                        const kfNow: TunnelColorKeyframe = {
+                          id: makeId(),
+                          time: targetPct,
+                          ...baseSettings,
+                          primaryColor: curAccent,
+                          accentColor: curPrimary,
+                        };
+                        onUpdateClip(editingClip.id, { tunnelColorKeyframes: [kfStart, kfNow] });
+                        setSelectedColorKfId(kfNow.id);
+                        setSelectedParamKfTime(kfNow.time);
+                      } else {
+                        const kfStart: TunnelColorKeyframe = {
+                          id: makeId(),
+                          time: targetPct,
+                          ...baseSettings,
+                        };
+                        const kfEnd: TunnelColorKeyframe = {
+                          id: makeId(),
+                          time: 100,
+                          ...baseSettings,
+                          primaryColor: curAccent,
+                          accentColor: curPrimary,
+                        };
+                        onUpdateClip(editingClip.id, { tunnelColorKeyframes: [kfStart, kfEnd] });
+                        setSelectedColorKfId(kfStart.id);
+                        setSelectedParamKfTime(kfStart.time);
+                      }
+                      return;
                     }
-                    className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
-                  />
-                </div>
+
+                    const existing = rawColorKfs.find((k) => Math.abs(k.time - targetPct) < 0.8);
+                    if (existing) {
+                      selectColorKf(existing);
+                      return;
+                    }
+
+                    const sampled = evaluateTunnelColorKeyframes(rawColorKfs, targetPct / 100);
+                    const newKf: TunnelColorKeyframe = {
+                      id: makeId(),
+                      time: targetPct,
+                      colorMode: sampled?.colorMode ?? curColorMode,
+                      primaryColor: sampled?.primaryColor ?? curPrimary,
+                      accentColor: sampled?.accentColor ?? curAccent,
+                      wallBaseColor: sampled?.wallBaseColor ?? curWallBase,
+                      hueShift: Math.round(sampled?.hueShift ?? curHueShift),
+                      easing: 'smooth',
+                    };
+                    onUpdateClip(editingClip.id, {
+                      tunnelColorKeyframes: [...rawColorKfs, newKf],
+                    });
+                    setSelectedColorKfId(newKf.id);
+                    setSelectedParamKfTime(newKf.time);
+                  };
+
+                  const handleDeleteColorKf = (kfId: string) => {
+                    const next = rawColorKfs.filter((k) => k.id !== kfId);
+                    onUpdateClip(editingClip.id, {
+                      tunnelColorKeyframes: next.length > 0 ? next : undefined,
+                    });
+                    if (selectedColorKfId === kfId) {
+                      const nextSel = next[0] ?? null;
+                      setSelectedColorKfId(nextSel?.id ?? null);
+                      setSelectedParamKfTime(nextSel ? nextSel.time : null);
+                    }
+                  };
+
+                  const handleColorKfPointerDown =
+                    (kf: TunnelColorKeyframe) =>
+                    (e: React.PointerEvent<HTMLButtonElement>) => {
+                      e.stopPropagation();
+                      setSelectedColorKfId(kf.id);
+                      setSelectedParamKfTime(kf.time);
+                      setDraggingColorKfId(kf.id);
+                      onSeek?.(editingClip.start + (kf.time / 100) * clipSpan);
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    };
+
+                  const handleColorKfPointerMove =
+                    (kfId: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+                      if (draggingColorKfId !== kfId || !colorKfBarRef.current) return;
+                      const rect = colorKfBarRef.current.getBoundingClientRect();
+                      if (rect.width <= 0) return;
+                      const pct = Math.max(
+                        0,
+                        Math.min(100, ((e.clientX - rect.left) / rect.width) * 100),
+                      );
+                      const rounded = Math.round(pct * 10) / 10;
+                      const nextKfs = rawColorKfs.map((k) =>
+                        k.id === kfId ? { ...k, time: rounded } : k,
+                      );
+                      onUpdateClip(editingClip.id, { tunnelColorKeyframes: nextKfs });
+                      setSelectedParamKfTime(rounded);
+                      onSeek?.(editingClip.start + (rounded / 100) * clipSpan);
+                    };
+
+                  const handleColorKfPointerUp =
+                    (kfId: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
+                      if (draggingColorKfId === kfId) {
+                        setDraggingColorKfId(null);
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                      }
+                    };
+
+                  const gradientPreviewBg =
+                    sortedColorKfs.length >= 2
+                      ? `linear-gradient(to right, ${sortedColorKfs
+                          .map((k) => `${k.primaryColor} ${k.time}%`)
+                          .join(', ')})`
+                      : sortedColorKfs.length === 1
+                        ? sortedColorKfs[0].primaryColor
+                        : undefined;
+
+                  return (
+                    <div className="basis-full flex flex-col gap-2 bg-slate-900/65 p-2.5 rounded-xl border border-slate-700/60">
+                      {/* Row 1: Colour Mode + Presets */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div
+                          role="group"
+                          aria-label="Tunnel wall colour mode"
+                          className="flex flex-wrap items-center gap-1 bg-slate-950/75 p-1 rounded-xl border border-slate-700/60"
+                        >
+                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 pl-1.5 pr-1">
+                            <Palette className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                            <span>Wall Colour</span>
+                          </span>
+                          {TUNNEL_COLOR_MODE_OPTIONS.map((opt) => {
+                            const active = curColorMode === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => updateActiveColor({ colorMode: opt.id })}
+                                className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                  active
+                                    ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/45'
+                                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div
+                          role="group"
+                          aria-label="Tunnel wall colour presets"
+                          className="flex flex-wrap items-center gap-1"
+                        >
+                          {TUNNEL_COLOR_PRESETS.map((preset) => {
+                            const isMatch =
+                              curPrimary.toLowerCase() === preset.primaryColor.toLowerCase() &&
+                              curAccent.toLowerCase() === preset.accentColor.toLowerCase();
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() =>
+                                  updateActiveColor({
+                                    colorMode: preset.mode,
+                                    primaryColor: preset.primaryColor,
+                                    accentColor: preset.accentColor,
+                                    wallBaseColor: preset.wallBaseColor,
+                                  })
+                                }
+                                title={`${preset.label} (${preset.mode})`}
+                                className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-medium border transition cursor-pointer ${
+                                  isMatch
+                                    ? 'bg-slate-800 text-white border-cyan-400/55'
+                                    : 'bg-slate-950/70 text-slate-300 border-slate-700/60 hover:border-slate-500 hover:text-white'
+                                }`}
+                              >
+                                <span
+                                  className="w-3 h-3 rounded-full border border-white/30 shrink-0"
+                                  style={{
+                                    background: `linear-gradient(135deg, ${preset.primaryColor} 50%, ${preset.accentColor} 50%)`,
+                                  }}
+                                />
+                                <span>{preset.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Row 2: Colour Pickers + Hue Shift + Cycle Speed */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-200 bg-slate-950/75 px-2.5 py-1 rounded-xl border border-slate-700/60">
+                          <span className="text-slate-400">Primary</span>
+                          {!hasColorKfs && (
+                            <button
+                              type="button"
+                              onClick={() => updateActiveColor({ resetPrimary: true })}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
+                                editingClip.tunnelPrimaryColor === undefined
+                                  ? 'bg-slate-700/80 text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Auto
+                            </button>
+                          )}
+                          <input
+                            type="color"
+                            aria-label="Tunnel primary glow color"
+                            value={curPrimary}
+                            onChange={(e) =>
+                              updateActiveColor({ primaryColor: e.target.value })
+                            }
+                            className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
+                          />
+
+                          <span className="text-slate-400 ml-1">Accent</span>
+                          {!hasColorKfs && (
+                            <button
+                              type="button"
+                              onClick={() => updateActiveColor({ resetAccent: true })}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
+                                editingClip.tunnelAccentColor === undefined
+                                  ? 'bg-slate-700/80 text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Auto
+                            </button>
+                          )}
+                          <input
+                            type="color"
+                            aria-label="Tunnel accent color"
+                            value={curAccent}
+                            onChange={(e) =>
+                              updateActiveColor({ accentColor: e.target.value })
+                            }
+                            className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
+                          />
+
+                          <span className="text-slate-400 ml-1">Wall Tint</span>
+                          {!hasColorKfs && (
+                            <button
+                              type="button"
+                              onClick={() => updateActiveColor({ resetWallBase: true })}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
+                                editingClip.tunnelWallBaseColor === undefined
+                                  ? 'bg-slate-700/80 text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Auto
+                            </button>
+                          )}
+                          <input
+                            type="color"
+                            aria-label="Tunnel wall surface base tint"
+                            value={curWallBase}
+                            onChange={(e) =>
+                              updateActiveColor({ wallBaseColor: e.target.value })
+                            }
+                            className="w-6 h-5 rounded border border-slate-600/80 bg-transparent cursor-pointer p-0"
+                          />
+                        </div>
+
+                        {hasColorKfs ? (
+                          <label className="flex items-center gap-2 text-xs font-mono-tabular text-slate-200 bg-slate-950/75 px-2.5 py-1.5 rounded-xl border border-cyan-500/30">
+                            <span className="text-cyan-300 font-sans">Hue Shift</span>
+                            <input
+                              type="range"
+                              aria-label="Keyframe tunnel hue shift"
+                              min={-180}
+                              max={180}
+                              step={5}
+                              value={Math.round(curHueShift)}
+                              onChange={(e) =>
+                                updateActiveColor({ hueShift: parseFloat(e.target.value) })
+                              }
+                              className="w-20 accent-cyan-400 cursor-pointer"
+                            />
+                            <span className="w-10 text-right text-cyan-200">
+                              {curHueShift >= 0 ? '+' : ''}
+                              {Math.round(curHueShift)}°
+                            </span>
+                          </label>
+                        ) : (
+                          <AnimatableSlider
+                            label="Hue Shift"
+                            ariaLabel="Tunnel wall hue shift"
+                            paramKey="tunnelHueShift"
+                            clip={editingClip}
+                            onUpdateClip={onUpdateClip}
+                            min={-180}
+                            max={180}
+                            step={5}
+                            value={editingClip.tunnelHueShift ?? 0}
+                            isInteger
+                            formatValue={(v) => `${v >= 0 ? '+' : ''}${Math.round(v)}°`}
+                            sliderWidthClass="w-20"
+                            valueWidthClass="w-10"
+                          />
+                        )}
+
+                        {(curColorMode === 'gradient' || curColorMode === 'rainbow') && (
+                          <AnimatableSlider
+                            label="Cycle Speed"
+                            ariaLabel="Tunnel wall colour cycle speed"
+                            paramKey="tunnelColorCycleSpeed"
+                            clip={editingClip}
+                            onUpdateClip={onUpdateClip}
+                            min={0.1}
+                            max={4.0}
+                            step={0.1}
+                            value={editingClip.tunnelColorCycleSpeed ?? 1.0}
+                            formatValue={(v) => `${v.toFixed(1)}x`}
+                            sliderWidthClass="w-18"
+                            valueWidthClass="w-8"
+                          />
+                        )}
+                      </div>
+
+                      {/* Row 3: Colour Keyframes Strip */}
+                      <div className="flex flex-wrap items-center gap-2 bg-slate-950/75 px-2.5 py-1.5 rounded-xl border border-slate-700/60">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Diamond className="w-3 h-3 text-fuchsia-300" aria-hidden="true" />
+                          <span className="text-[11px] font-medium text-slate-300">
+                            Colour Keyframes
+                          </span>
+                        </div>
+
+                        {hasColorKfs && (
+                          <>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={activeColorKfIdx <= 0}
+                                onClick={() => {
+                                  const prev = sortedColorKfs[activeColorKfIdx - 1];
+                                  if (prev) selectColorKf(prev);
+                                }}
+                                title="Previous colour keyframe"
+                                aria-label="Previous colour keyframe"
+                                className="p-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 disabled:opacity-35 cursor-pointer"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                              <span className="px-1.5 text-[11px] font-mono-tabular text-fuchsia-200 whitespace-nowrap">
+                                {activeColorKfIdx + 1}/{sortedColorKfs.length}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={
+                                  activeColorKfIdx < 0 ||
+                                  activeColorKfIdx >= sortedColorKfs.length - 1
+                                }
+                                onClick={() => {
+                                  const next = sortedColorKfs[activeColorKfIdx + 1];
+                                  if (next) selectColorKf(next);
+                                }}
+                                title="Next colour keyframe"
+                                aria-label="Next colour keyframe"
+                                className="p-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 disabled:opacity-35 cursor-pointer"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+
+                            <div
+                              ref={colorKfBarRef}
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                if (rect.width <= 0) return;
+                                const localPct = Math.max(
+                                  0,
+                                  Math.min(100, ((e.clientX - rect.left) / rect.width) * 100),
+                                );
+                                setSelectedParamKfTime(Math.round(localPct * 10) / 10);
+                                onSeek?.(editingClip.start + (localPct / 100) * clipSpan);
+                              }}
+                              onDoubleClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                if (rect.width <= 0) return;
+                                const localPct = Math.max(
+                                  0,
+                                  Math.min(100, ((e.clientX - rect.left) / rect.width) * 100),
+                                );
+                                handleAddColorKeyframe(localPct);
+                              }}
+                              title="Click to scrub · Double-click to add colour keyframe · Drag diamonds to retime"
+                              className="relative flex-1 min-w-[140px] h-5 rounded-md bg-slate-900/95 border border-slate-700/70 cursor-pointer select-none overflow-visible"
+                            >
+                              {gradientPreviewBg && (
+                                <div
+                                  className="pointer-events-none absolute inset-x-0 top-1.5 bottom-1.5 rounded-sm opacity-60"
+                                  style={{ background: gradientPreviewBg }}
+                                />
+                              )}
+                              {isPlayheadInClip && (
+                                <div
+                                  className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-white/85 z-10"
+                                  style={{ left: `${playheadClipPct}%` }}
+                                />
+                              )}
+                              {sortedColorKfs.map((kf) => {
+                                const isSelected = activeColorKf?.id === kf.id;
+                                return (
+                                  <button
+                                    key={kf.id}
+                                    type="button"
+                                    onPointerDown={handleColorKfPointerDown(kf)}
+                                    onPointerMove={handleColorKfPointerMove(kf.id)}
+                                    onPointerUp={handleColorKfPointerUp(kf.id)}
+                                    onPointerCancel={handleColorKfPointerUp(kf.id)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={`${kf.colorMode} (${kf.primaryColor}) @ ${Math.round(kf.time)}%`}
+                                    aria-label={`Select colour keyframe at ${Math.round(kf.time)}%`}
+                                    style={{
+                                      left: `${kf.time}%`,
+                                      backgroundColor: kf.primaryColor,
+                                    }}
+                                    className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rotate-45 border transition cursor-ew-resize z-20 ${
+                                      isSelected
+                                        ? 'scale-125 border-white shadow-[0_0_8px_rgba(255,255,255,0.85)]'
+                                        : 'border-slate-950 hover:scale-110'
+                                    }`}
+                                  />
+                                );
+                              })}
+                            </div>
+
+                            {activeColorKf && (
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <label className="flex items-center gap-1.5 text-[11px] font-mono-tabular text-slate-200 bg-slate-900/80 px-2 py-0.5 rounded-lg border border-fuchsia-500/30">
+                                  <span className="text-fuchsia-300 font-sans">Pos</span>
+                                  <input
+                                    type="range"
+                                    aria-label="Selected colour keyframe position"
+                                    min={0}
+                                    max={100}
+                                    step={0.5}
+                                    value={activeColorKf.time}
+                                    onChange={(e) => {
+                                      const nextTime = parseFloat(e.target.value);
+                                      const nextKfs = rawColorKfs.map((k) =>
+                                        k.id === activeColorKf.id
+                                          ? { ...k, time: nextTime }
+                                          : k,
+                                      );
+                                      onUpdateClip(editingClip.id, {
+                                        tunnelColorKeyframes: nextKfs,
+                                      });
+                                      setSelectedParamKfTime(nextTime);
+                                      onSeek?.(
+                                        editingClip.start + (nextTime / 100) * clipSpan,
+                                      );
+                                    }}
+                                    className="w-14 accent-fuchsia-400 cursor-pointer"
+                                  />
+                                  <span className="w-8 text-right text-fuchsia-200">
+                                    {Math.round(activeColorKf.time)}%
+                                  </span>
+                                </label>
+
+                                <select
+                                  aria-label="Colour keyframe easing"
+                                  value={activeColorKf.easing ?? 'smooth'}
+                                  onChange={(e) =>
+                                    updateActiveColor({
+                                      easing: e.target.value as ParamKeyframeEasing,
+                                    })
+                                  }
+                                  className="bg-slate-900/90 border border-slate-700/70 rounded-lg px-1.5 py-0.5 text-[11px] text-fuchsia-200 focus-visible:outline-none cursor-pointer"
+                                >
+                                  {PARAM_KEYFRAME_EASING_OPTIONS.map((opt) => (
+                                    <option
+                                      key={opt.id}
+                                      value={opt.id}
+                                      className="bg-slate-950 text-slate-100"
+                                    >
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </>
+                        )}
+
+                        <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleAddColorKeyframe()}
+                            title={
+                              isPlayheadInClip
+                                ? `Add colour keyframe at playhead (${Math.round(playheadClipPct)}%)`
+                                : 'Add tunnel wall colour keyframe'
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/45 text-[11px] font-medium text-fuchsia-200 transition cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" aria-hidden="true" />
+                            <span>{hasColorKfs ? 'Add KF' : 'Enable Keyframes'}</span>
+                          </button>
+                          {activeColorKf && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteColorKf(activeColorKf.id)}
+                                title="Delete selected colour keyframe"
+                                aria-label="Delete selected colour keyframe"
+                                className="px-1.5 py-0.5 rounded-lg bg-slate-800/80 hover:bg-rose-500/25 border border-slate-700/70 hover:border-rose-400/45 text-[11px] text-slate-300 hover:text-rose-200 transition cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateClip(editingClip.id, {
+                                    tunnelColorKeyframes: undefined,
+                                  });
+                                  setSelectedColorKfId(null);
+                                  setSelectedParamKfTime(null);
+                                }}
+                                title="Remove all colour keyframes"
+                                className="px-1.5 py-0.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 text-[11px] text-slate-400 hover:text-slate-200 transition cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1669,9 +2455,11 @@ export function TimelineClipEditor({
                 </div>
               );
             })()}
+          </>
+          )}
 
           {/* Tunnel & Light Rings Path Mode & Timeline Keyframes */}
-          {(isTunnelClip || isRingsClip) &&
+          {effectiveTab === 'path' && (isTunnelClip || isRingsClip) &&
             (() => {
                 const rawKfs = rawTunnelKfs;
                 const sortedKfs = sortedTunnelKfs;
@@ -2323,8 +3111,9 @@ export function TimelineClipEditor({
                   </div>
                 );
               })()}
-          {/* Distant Warp Portals Controls */}
 
+          {effectiveTab === 'effect' && (
+          <>
           {/* Distant Warp Portals Controls */}
           {isPortalsClip && (
             <div className="w-full flex flex-wrap items-center gap-2">
@@ -10254,8 +11043,13 @@ export function TimelineClipEditor({
             );
           })()}
 
+          </>
+          )}
+          </div>
+          )}
+
           {/* Per-Clip Post-FX Attachments (NLE-style clip effects) */}
-          {!isPostFxEffectKey(editingClip.effectKey) && (() => {
+          {effectiveTab === 'postfx' && !isPostFxEffectKey(editingClip.effectKey) && (() => {
             const clipPostFx: ClipPostFxSettings = editingClip.postFx ?? {};
             const activeKeys = getEnabledClipPostFxKeys(clipPostFx);
 
@@ -10322,15 +11116,15 @@ export function TimelineClipEditor({
             };
 
             return (
-              <div className="w-full pt-2.5 mt-1 border-t border-slate-700/60 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+              <div className="w-full space-y-3 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/80">
+                  <div className="flex items-center gap-2">
                     <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-200">
+                    <span className="text-xs font-medium text-slate-200">
                       Clip Post-FX
                     </span>
-                    <span className="text-[10px] text-slate-400">
-                      (applies only to this clip · or drag a Post-FX clip onto it)
+                    <span className="text-[11px] text-slate-500">
+                      · Applies only to this clip
                     </span>
                   </div>
 
@@ -10344,10 +11138,10 @@ export function TimelineClipEditor({
                           type="button"
                           aria-pressed={isOn}
                           onClick={() => toggleClipPostFx(fxKey)}
-                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                             isOn
-                              ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                              : 'bg-slate-900/80 border-slate-700/60 text-slate-300 hover:border-slate-500 hover:text-white'
+                              ? 'bg-amber-500/20 border-amber-400/55 text-amber-100'
+                              : 'bg-slate-900/60 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
                           }`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${fxMeta.dotClass}`} />
@@ -10357,6 +11151,12 @@ export function TimelineClipEditor({
                     })}
                   </div>
                 </div>
+
+                {activeKeys.length === 0 && (
+                  <p className="py-4 text-xs text-slate-400">
+                    No clip Post-FX enabled yet. Toggle an effect above or drag any Post-FX clip directly onto this clip on the timeline.
+                  </p>
+                )}
 
                 {clipPostFx.bloomGlow?.enabled && (
                   <div className="rounded-xl bg-slate-950/65 border border-amber-500/35 p-2.5 space-y-2">

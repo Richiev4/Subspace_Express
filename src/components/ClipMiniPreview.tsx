@@ -1700,6 +1700,85 @@ export function ClipMiniPreview({
     tunnelGeo.setAttribute('uv', uvAttr);
     tunnelGeo.setIndex(new THREE.BufferAttribute(indices, 1));
 
+    const previewColorUniforms = {
+      uColorMode: { value: 0.0 },
+      uPrimaryColor: { value: new THREE.Color(0x00f0ff) },
+      uAccentColor: { value: new THREE.Color(0xff007f) },
+      uColorPhase: { value: 0.0 },
+      uHueShift: { value: 0.0 },
+      uEmissiveGain: { value: 1.45 },
+    };
+
+    const attachPreviewTunnelColorShader = (mat: THREE.Material, isSolid: boolean) => {
+      mat.customProgramCacheKey = () =>
+        isSolid ? 'preview-tunnel-color-v1-solid' : 'preview-tunnel-color-v1-wire';
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uColorMode = previewColorUniforms.uColorMode;
+        shader.uniforms.uPrimaryColor = previewColorUniforms.uPrimaryColor;
+        shader.uniforms.uAccentColor = previewColorUniforms.uAccentColor;
+        shader.uniforms.uColorPhase = previewColorUniforms.uColorPhase;
+        shader.uniforms.uHueShift = previewColorUniforms.uHueShift;
+        shader.uniforms.uEmissiveGain = previewColorUniforms.uEmissiveGain;
+
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            varying vec2 vPrevTunnelUv;`,
+          )
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            vPrevTunnelUv = uv;`,
+          );
+
+        let frag = shader.fragmentShader.replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uColorMode;
+          uniform vec3 uPrimaryColor;
+          uniform vec3 uAccentColor;
+          uniform float uColorPhase;
+          uniform float uHueShift;
+          uniform float uEmissiveGain;
+          varying vec2 vPrevTunnelUv;
+          vec3 prevTunnelHueColor(float h) {
+            vec3 k = vec3(1.0, 2.0 / 3.0, 1.0 / 3.0);
+            vec3 p = abs(fract(vec3(h) + k) * 6.0 - 3.0);
+            return clamp(p - 1.0, 0.0, 1.0);
+          }`,
+        );
+
+        if (isSolid) {
+          frag = frag.replace(
+            '#include <emissivemap_fragment>',
+            `if (uColorMode > 0.5 && uColorMode < 1.5) {
+              float gradMix = 0.5 + 0.5 * sin((vPrevTunnelUv.x * 2.2 - uColorPhase) * 6.2831853 + vPrevTunnelUv.y * 3.14159265);
+              totalEmissiveRadiance = mix(uPrimaryColor, uAccentColor, gradMix) * uEmissiveGain;
+            } else if (uColorMode >= 1.5) {
+              vec3 rainbowCol = prevTunnelHueColor(fract(vPrevTunnelUv.x * 1.15 - uColorPhase + vPrevTunnelUv.y * 0.25 + uHueShift));
+              totalEmissiveRadiance = rainbowCol * uEmissiveGain;
+            }
+            #include <emissivemap_fragment>`,
+          );
+        } else {
+          frag = frag.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            if (uColorMode > 0.5 && uColorMode < 1.5) {
+              float gradMix = 0.5 + 0.5 * sin((vPrevTunnelUv.x * 2.2 - uColorPhase) * 6.2831853 + vPrevTunnelUv.y * 3.14159265);
+              diffuseColor.rgb = mix(uPrimaryColor, uAccentColor, gradMix);
+            } else if (uColorMode >= 1.5) {
+              diffuseColor.rgb = prevTunnelHueColor(fract(vPrevTunnelUv.x * 1.15 - uColorPhase + vPrevTunnelUv.y * 0.25 + uHueShift));
+            }`,
+          );
+        }
+
+        shader.fragmentShader = frag;
+      };
+      mat.needsUpdate = true;
+    };
+
     const wireMat = new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
       wireframe: true,
@@ -1707,6 +1786,7 @@ export function ClipMiniPreview({
       opacity: 0.72,
       side: THREE.DoubleSide,
     });
+    attachPreviewTunnelColorShader(wireMat, false);
     const solidMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: texSets.hex.albedo,
@@ -1719,6 +1799,7 @@ export function ClipMiniPreview({
       opacity: 0.94,
       side: THREE.DoubleSide,
     });
+    attachPreviewTunnelColorShader(solidMat, true);
     const tunnelMesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(tunnelGeo, solidMat);
     tunnelMesh.frustumCulled = false;
     scene.add(tunnelMesh);
@@ -3088,12 +3169,61 @@ export function ClipMiniPreview({
         basisMat.lookAt(camPos, lookCenter, camUp);
         camera.quaternion.setFromRotationMatrix(basisMat);
 
-        const primaryCol = c.tunnelPrimaryColor
-          ? new THREE.Color(c.tunnelPrimaryColor)
-          : new THREE.Color(pal.tunnelHex);
-        const accentCol = c.tunnelAccentColor
-          ? new THREE.Color(c.tunnelAccentColor)
-          : new THREE.Color(pal.accentHex);
+        const tColorMode =
+          c.tunnelColorMode ??
+          (c.tunnelPrimaryColor || c.tunnelAccentColor || c.tunnelWallBaseColor
+            ? 'custom'
+            : 'theme');
+        const tHueShiftDeg = c.tunnelHueShift ?? 0;
+        const tHueTurns = tHueShiftDeg / 360;
+        const tCycleSpeed = c.tunnelColorCycleSpeed ?? 1.0;
+
+        const primaryCol =
+          tColorMode === 'theme' && !c.tunnelPrimaryColor
+            ? new THREE.Color(pal.tunnelHex)
+            : c.tunnelPrimaryColor
+              ? new THREE.Color(c.tunnelPrimaryColor)
+              : new THREE.Color(pal.tunnelHex);
+        const accentCol =
+          tColorMode === 'theme' && !c.tunnelAccentColor
+            ? new THREE.Color(pal.accentHex)
+            : c.tunnelAccentColor
+              ? new THREE.Color(c.tunnelAccentColor)
+              : new THREE.Color(pal.accentHex);
+        const wallBaseCol = c.tunnelWallBaseColor
+          ? new THREE.Color(c.tunnelWallBaseColor)
+          : new THREE.Color(0xffffff);
+
+        if (Math.abs(tHueShiftDeg) > 0.01) {
+          primaryCol.offsetHSL(tHueTurns, 0, 0);
+          accentCol.offsetHSL(tHueTurns, 0, 0);
+          if (c.tunnelWallBaseColor) {
+            wallBaseCol.offsetHSL(tHueTurns, 0, 0);
+          }
+        }
+
+        const previewTunnelBeat = hasLiveAudio
+          ? metrics.bassEnergy * 0.9
+          : 0.45 * Math.max(0, Math.sin(elapsed * 4.0));
+
+        if (tColorMode === 'reactive') {
+          const pulseMix = Math.max(0, Math.min(1, previewTunnelBeat * reactivity * 1.15));
+          primaryCol.lerp(accentCol, pulseMix);
+          previewColorUniforms.uColorMode.value = 0.0;
+        } else if (tColorMode === 'gradient') {
+          previewColorUniforms.uColorMode.value = 1.0;
+          previewColorUniforms.uPrimaryColor.value.copy(primaryCol);
+          previewColorUniforms.uAccentColor.value.copy(accentCol);
+          previewColorUniforms.uColorPhase.value = (elapsed * 0.22 * tCycleSpeed) % 1000;
+        } else if (tColorMode === 'rainbow') {
+          const phase = (elapsed * 0.35 * tCycleSpeed) % 1000;
+          previewColorUniforms.uColorMode.value = 2.0;
+          previewColorUniforms.uColorPhase.value = phase;
+          previewColorUniforms.uHueShift.value = tHueTurns;
+          primaryCol.setHSL((((0.15 - phase + tHueTurns) % 1) + 1) % 1, 0.95, 0.55);
+        } else {
+          previewColorUniforms.uColorMode.value = 0.0;
+        }
 
         camLight.position.copy(camPos);
         camLight.color.copy(primaryCol);
@@ -3142,16 +3272,16 @@ export function ClipMiniPreview({
           normAttr.needsUpdate = true;
           uvAttr.needsUpdate = true;
 
+          const emissiveGain = (1.0 + previewTunnelBeat * reactivity) * intensity;
           tunnelMesh.material = solid ? solidMat : wireMat;
           wireMat.color.copy(primaryCol);
           wireMat.opacity = Math.min(1, 0.72 * intensity);
           solidMat.map = texSets[texStyle].albedo;
           solidMat.emissiveMap = texSets[texStyle].emissive;
+          solidMat.color.copy(wallBaseCol);
           solidMat.emissive.copy(primaryCol);
-          const tunnelBeat = hasLiveAudio
-            ? metrics.bassEnergy * 0.9
-            : 0.45 * Math.max(0, Math.sin(elapsed * 4.0));
-          solidMat.emissiveIntensity = (1.0 + tunnelBeat * reactivity) * intensity;
+          solidMat.emissiveIntensity = emissiveGain;
+          previewColorUniforms.uEmissiveGain.value = emissiveGain;
           solidMat.opacity = Math.min(0.98, 0.92 * intensity);
           texSets[texStyle].albedo.offset.x = texScroll;
           texSets[texStyle].emissive.offset.x = texScroll;

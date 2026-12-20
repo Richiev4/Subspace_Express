@@ -2198,9 +2198,9 @@ export default function App() {
         }`}
       >
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-4 pointer-events-auto shrink-0">
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <h1 className="font-display font-extrabold text-base sm:text-xl tracking-wider sm:tracking-widest text-white whitespace-nowrap shrink-0">
+        <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 pointer-events-auto shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
+            <h1 className="font-display font-extrabold text-base sm:text-lg tracking-wider text-white whitespace-nowrap shrink-0">
               Subspace <span className="text-cyan-300 font-semibold">Express</span>
             </h1>
 
@@ -2211,23 +2211,22 @@ export default function App() {
                 setMazeDemoOpen(true);
               }}
               title="Explore the walkable 3D Maze Demo (WASD + interactive effect screens)"
-              className="hud-pill-surface px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-cyan-400/60 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-semibold text-cyan-100 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+              className="hud-pill-surface px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 hover:bg-slate-800/90 text-xs font-medium text-slate-200 hover:text-white transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
             >
-              <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" aria-hidden="true" />
+              <Compass className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
               <span className="sm:hidden">Maze</span>
-              <span className="hidden sm:inline">3D Maze Demo</span>
+              <span className="hidden sm:inline">3D Maze</span>
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
             {animationPaused && !isRecordingVideo && (
               <button
                 type="button"
                 onClick={handleToggleAnimation}
                 title="3D animation paused to save battery — click or press P to resume"
-                className="hud-pill-surface px-3 py-2 rounded-xl flex items-center gap-2 border border-amber-400/50 text-xs font-semibold text-amber-200 hover:border-amber-300 transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                className="hud-pill-surface px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 border border-amber-400/45 text-xs font-medium text-amber-200 hover:border-amber-300 transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
               >
-                <span className="w-2 h-2 rounded-sm bg-amber-400" aria-hidden="true" />
                 <span>Anim Paused</span>
               </button>
             )}
@@ -2236,10 +2235,10 @@ export default function App() {
               <div
                 aria-live="polite"
                 title={`GPU: ${gpuProfile.rendererName}\nVendor: ${gpuProfile.vendorName}\nTier: ${gpuProfile.tierLabel}\nWebGL: ${gpuProfile.webglVersion > 0 ? `v${gpuProfile.webglVersion}` : 'Unavailable'}\nMax Texture: ${gpuProfile.maxTextureSize}px`}
-                className="hud-pill-surface px-3 py-1.5 rounded-xl flex items-center gap-2 border border-slate-600/60 whitespace-nowrap shrink-0 max-w-[260px] sm:max-w-[340px]"
+                className="hud-pill-surface px-2.5 py-1 rounded-lg flex items-center gap-2 whitespace-nowrap shrink-0 max-w-[240px] sm:max-w-[300px]"
               >
                 <span
-                  className={`w-2 h-2 rounded-sm shrink-0 ${
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     gpuProfile.tier === 'high'
                       ? 'bg-emerald-400'
                       : gpuProfile.tier === 'mid'
@@ -2251,7 +2250,7 @@ export default function App() {
                   aria-hidden="true"
                 />
                 <div className="flex flex-col leading-tight min-w-0">
-                  <span className="text-[11px] font-semibold text-slate-100 truncate">
+                  <span className="text-[11px] font-medium text-slate-100 truncate">
                     {gpuProfile.rendererName}
                   </span>
                   <span className="text-[10px] text-slate-400 truncate">
@@ -2262,66 +2261,68 @@ export default function App() {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShowActiveEffects((prev) => !prev)}
-              aria-pressed={showActiveEffects}
-              title={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
-              aria-label={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
-              className={`hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
-                showActiveEffects
-                  ? 'text-cyan-300 border border-cyan-400/60'
-                  : 'text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
-              }`}
-            >
-              <Layers className="w-4 h-4" aria-hidden="true" />
-            </button>
+            <div className="hud-pill-surface inline-flex items-center rounded-lg divide-x divide-slate-800/90 overflow-hidden shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowActiveEffects((prev) => !prev)}
+                aria-pressed={showActiveEffects}
+                title={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
+                aria-label={showActiveEffects ? 'Hide Running Effects' : 'Show Running Effects'}
+                className={`min-w-9 min-h-9 p-2 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-cyan-300 ${
+                  showActiveEffects
+                    ? 'bg-slate-800/90 text-cyan-300'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                }`}
+              >
+                <Layers className="w-4 h-4" aria-hidden="true" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setShowGpuIndicator((prev) => !prev)}
-              aria-pressed={showGpuIndicator}
-              title={showGpuIndicator ? 'Hide GPU Indicator' : 'Show GPU Indicator'}
-              aria-label={showGpuIndicator ? 'Hide GPU Indicator' : 'Show GPU Indicator'}
-              className={`hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
-                showGpuIndicator
-                  ? 'text-cyan-300 border border-cyan-400/60'
-                  : 'text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
-              }`}
-            >
-              <Cpu className="w-4 h-4" aria-hidden="true" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setShowGpuIndicator((prev) => !prev)}
+                aria-pressed={showGpuIndicator}
+                title={showGpuIndicator ? 'Hide GPU Indicator' : 'Show GPU Indicator'}
+                aria-label={showGpuIndicator ? 'Hide GPU Indicator' : 'Show GPU Indicator'}
+                className={`min-w-9 min-h-9 p-2 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-cyan-300 ${
+                  showGpuIndicator
+                    ? 'bg-slate-800/90 text-cyan-300'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                }`}
+              >
+                <Cpu className="w-4 h-4" aria-hidden="true" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setHudVisible(false)}
-              title="Hide HUD (Shortcut: H)"
-              aria-label="Hide HUD"
-              className="hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
-            >
-              <Eye className="w-4 h-4" aria-hidden="true" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setHudVisible(false)}
+                title="Hide HUD (Shortcut: H)"
+                aria-label="Hide HUD"
+                className="min-w-9 min-h-9 p-2 text-slate-300 hover:text-white hover:bg-slate-800/60 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-cyan-300"
+              >
+                <Eye className="w-4 h-4" aria-hidden="true" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                void handleToggleFullscreen();
-              }}
-              aria-pressed={isFullscreen}
-              title={isFullscreen ? 'Exit Fullscreen (F11 / Esc)' : 'Enter Fullscreen (F11)'}
-              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              className={`hud-pill-surface min-w-9 min-h-9 sm:min-w-10 sm:min-h-10 p-2 sm:p-2.5 rounded-xl transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
-                isFullscreen
-                  ? 'text-cyan-300 border border-cyan-400/60'
-                  : 'text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
-              }`}
-            >
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <Maximize2 className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleToggleFullscreen();
+                }}
+                aria-pressed={isFullscreen}
+                title={isFullscreen ? 'Exit Fullscreen (F11 / Esc)' : 'Enter Fullscreen (F11)'}
+                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                className={`min-w-9 min-h-9 p-2 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-cyan-300 ${
+                  isFullscreen
+                    ? 'bg-slate-800/90 text-cyan-300'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                }`}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
         </header>
 
@@ -2590,8 +2591,8 @@ export default function App() {
           aria-labelledby="auto-config-dialog-title"
           className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="hud-surface max-w-md w-full max-h-[90dvh] overflow-y-auto my-auto rounded-2xl border border-cyan-500/40 p-5 text-slate-100 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
+          <div className="hud-surface max-w-md w-full max-h-[90dvh] overflow-y-auto my-auto rounded-2xl p-5 text-slate-100 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-800/90">
               <div>
                 <h2 id="auto-config-dialog-title" className="text-sm font-semibold text-white">
                   Auto-Populate Timeline
@@ -2612,130 +2613,136 @@ export default function App() {
               </button>
             </div>
 
-            {/* Randomness Slider */}
-            <div className="mt-4 rounded-xl bg-slate-900/75 border border-slate-700/60 p-3.5">
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="auto-randomness-slider" className="font-medium text-slate-200">
-                  Randomness
-                </label>
-                <span className="font-mono-tabular text-cyan-300 font-semibold">
-                  {autoRandomness <= 0.15
-                    ? 'Simple'
-                    : autoRandomness <= 0.4
-                      ? 'Structured'
-                      : autoRandomness <= 0.65
-                        ? 'Balanced'
-                        : autoRandomness <= 0.85
-                          ? 'Wild'
-                          : 'Very Random'}{' '}
-                  ({Math.round(autoRandomness * 100)}%)
-                </span>
-              </div>
-              <input
-                id="auto-randomness-slider"
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={Math.round(autoRandomness * 100)}
-                onChange={(e) => setAutoRandomness(Number(e.target.value) / 100)}
-                className="subspace-range w-full mt-2.5 focus-visible:outline-2 focus-visible:outline-cyan-300"
-              />
-              <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                <span>Simple</span>
-                <span>Balanced</span>
-                <span>Very Random</span>
-              </div>
-            </div>
-
-            {/* Number of Tracks Selector */}
-            <div className="mt-3 rounded-xl bg-slate-900/75 border border-slate-700/60 p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-200">FX Tracks</span>
-                <div role="radiogroup" aria-label="Number of FX tracks to use" className="grid grid-cols-4 gap-1.5">
-                  {([1, 2, 3, 4] as const).map((count) => {
-                    const active = autoTrackCount === count;
-                    return (
-                      <button
-                        key={count}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setAutoTrackCount(count)}
-                        className={`min-w-9 px-2.5 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer ${
-                          active
-                            ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
-                            : 'bg-slate-950/70 border-slate-700/70 text-slate-300 hover:text-white hover:border-slate-500'
-                        }`}
-                      >
-                        {count}
-                      </button>
-                    );
-                  })}
+            <div className="divide-y divide-slate-800/80">
+              {/* Randomness Slider */}
+              <div className="py-4">
+                <div className="flex items-center justify-between text-xs">
+                  <label htmlFor="auto-randomness-slider" className="font-medium text-slate-200">
+                    Randomness
+                  </label>
+                  <span className="font-mono-tabular text-cyan-300 font-medium">
+                    {autoRandomness <= 0.15
+                      ? 'Simple'
+                      : autoRandomness <= 0.4
+                        ? 'Structured'
+                        : autoRandomness <= 0.65
+                          ? 'Balanced'
+                          : autoRandomness <= 0.85
+                            ? 'Wild'
+                            : 'Very Random'}{' '}
+                    · {Math.round(autoRandomness * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="auto-randomness-slider"
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(autoRandomness * 100)}
+                  onChange={(e) => setAutoRandomness(Number(e.target.value) / 100)}
+                  className="subspace-range w-full mt-3 focus-visible:outline-2 focus-visible:outline-cyan-300"
+                />
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                  <span>Simple</span>
+                  <span>Balanced</span>
+                  <span>Very Random</span>
                 </div>
               </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                {autoTrackCount === 1
-                  ? 'Single hero FX track across the song.'
-                  : autoTrackCount === 2
-                    ? 'Atmosphere backdrop + hero 3D visual layer.'
-                    : autoTrackCount === 3
-                      ? 'Backdrop + hero 3D + reactive midground accents.'
-                      : 'Full 4-track stack including post-FX & shockwave hits.'}
-              </p>
-            </div>
 
-            {/* Complete Blank Gaps Toggle */}
-            <div className="mt-3 rounded-xl bg-slate-900/75 border border-slate-700/60 p-3.5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <span className="text-xs font-medium text-slate-200">Complete Blank Gaps</span>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {autoAllowCompleteGaps
-                      ? 'All tracks may drop completely blank for silent/dramatic pauses.'
-                      : 'Keep at least one FX track active with no all-track blank gaps.'}
-                  </p>
+              {/* Number of Tracks Selector */}
+              <div className="py-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-200">FX Tracks</span>
+                  <div
+                    role="radiogroup"
+                    aria-label="Number of FX tracks to use"
+                    className="inline-grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-950/80 border border-slate-800"
+                  >
+                    {([1, 2, 3, 4] as const).map((count) => {
+                      const active = autoTrackCount === count;
+                      return (
+                        <button
+                          key={count}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setAutoTrackCount(count)}
+                          className={`min-w-8 px-2.5 py-1 rounded-md text-xs font-mono-tabular font-medium transition cursor-pointer ${
+                            active
+                              ? 'bg-slate-800 text-cyan-200'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {count}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autoAllowCompleteGaps}
-                  onClick={() => setAutoAllowCompleteGaps((prev) => !prev)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300 ${
-                    autoAllowCompleteGaps
-                      ? 'bg-cyan-500/35 border-cyan-400/70'
-                      : 'bg-slate-800 border-slate-600/80'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                <p className="mt-2 text-[11px] text-slate-400">
+                  {autoTrackCount === 1
+                    ? 'Single hero FX track across the song.'
+                    : autoTrackCount === 2
+                      ? 'Atmosphere backdrop + hero 3D visual layer.'
+                      : autoTrackCount === 3
+                        ? 'Backdrop + hero 3D + reactive midground accents.'
+                        : 'Full 4-track stack including post-FX & shockwave hits.'}
+                </p>
+              </div>
+
+              {/* Complete Blank Gaps Toggle */}
+              <div className="py-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-medium text-slate-200">Complete Blank Gaps</span>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {autoAllowCompleteGaps
+                        ? 'All tracks may drop completely blank for silent/dramatic pauses.'
+                        : 'Keep at least one FX track active with no all-track blank gaps.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoAllowCompleteGaps}
+                    onClick={() => setAutoAllowCompleteGaps((prev) => !prev)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300 ${
                       autoAllowCompleteGaps
-                        ? 'translate-x-5.5 bg-cyan-200'
-                        : 'translate-x-1 bg-slate-400'
+                        ? 'bg-cyan-500/35 border-cyan-400/70'
+                        : 'bg-slate-800 border-slate-700'
                     }`}
-                  />
-                </button>
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                        autoAllowCompleteGaps
+                          ? 'translate-x-5.5 bg-cyan-200'
+                          : 'translate-x-1 bg-slate-400'
+                      }`}
+                    />
+                  </button>
+                </div>
               </div>
             </div>
 
             {(tracks.length > 0 || effectClips.length > 0) && (
-              <p className="mt-3 rounded-lg bg-amber-500/12 border border-amber-400/35 px-3 py-2 text-[11px] text-amber-200">
+              <p className="mt-1 rounded-lg bg-amber-500/10 border border-amber-400/30 px-3 py-2 text-[11px] text-amber-200">
                 Your existing timeline tracks and clips will be replaced.
               </p>
             )}
 
-            <div className="mt-4 flex items-center justify-end gap-2">
+            <div className="mt-4 pt-3 border-t border-slate-800/90 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={handleCancelAutoConfig}
-                className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/70 text-xs font-medium text-slate-200 transition cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmAutoGenerate}
-                className="px-3.5 py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/50 text-xs font-semibold text-cyan-100 transition cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-xs font-semibold text-cyan-100 transition cursor-pointer"
               >
                 {tracks.length > 0 || effectClips.length > 0
                   ? 'Replace & Auto-Populate'

@@ -10,6 +10,7 @@ import {
   type AudioMetrics,
   type EffectLayerOverridesMap,
   type PaletteConfig,
+  type TunnelColorMode,
   type TunnelRingColorMode,
   type TunnelRingFollowTarget,
   type TunnelRingShape,
@@ -342,40 +343,78 @@ function applyTunnelExitFeather(
     uExitFeather: { value: number };
     uWindowStartU: { value: number };
     uEntryFeather: { value: number };
+    uColorMode: { value: number };
+    uPrimaryColor: { value: THREE.Color };
+    uAccentColor: { value: THREE.Color };
+    uColorPhase: { value: number };
+    uHueShift: { value: number };
+    uEmissiveGain: { value: number };
   },
+  isSolid: boolean,
 ): void {
-  material.customProgramCacheKey = () => 'tunnel-exit-feather-v2';
+  material.customProgramCacheKey = () =>
+    isSolid ? 'tunnel-exit-feather-v3-solid' : 'tunnel-exit-feather-v3-wire';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uExitCutU = uniforms.uExitCutU;
     shader.uniforms.uExitFeather = uniforms.uExitFeather;
     shader.uniforms.uWindowStartU = uniforms.uWindowStartU;
     shader.uniforms.uEntryFeather = uniforms.uEntryFeather;
+    shader.uniforms.uColorMode = uniforms.uColorMode;
+    shader.uniforms.uPrimaryColor = uniforms.uPrimaryColor;
+    shader.uniforms.uAccentColor = uniforms.uAccentColor;
+    shader.uniforms.uColorPhase = uniforms.uColorPhase;
+    shader.uniforms.uHueShift = uniforms.uHueShift;
+    shader.uniforms.uEmissiveGain = uniforms.uEmissiveGain;
 
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform float uWindowStartU;
-        varying float vTunnelU;`,
+        varying float vTunnelU;
+        varying float vTunnelV;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vTunnelU = uv.x - uWindowStartU;`,
+        vTunnelU = uv.x - uWindowStartU;
+        vTunnelV = uv.y;`,
       );
 
-    shader.fragmentShader = shader.fragmentShader
+    let frag = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform float uExitCutU;
         uniform float uExitFeather;
         uniform float uEntryFeather;
-        varying float vTunnelU;`,
+        uniform float uColorMode;
+        uniform vec3 uPrimaryColor;
+        uniform vec3 uAccentColor;
+        uniform float uColorPhase;
+        uniform float uHueShift;
+        uniform float uEmissiveGain;
+        varying float vTunnelU;
+        varying float vTunnelV;
+        vec3 tunnelHueColor(float h) {
+          vec3 k = vec3(1.0, 2.0 / 3.0, 1.0 / 3.0);
+          vec3 p = abs(fract(vec3(h) + k) * 6.0 - 3.0);
+          return clamp(p - 1.0, 0.0, 1.0);
+        }`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        ${
+          !isSolid
+            ? `if (uColorMode > 0.5 && uColorMode < 1.5) {
+          float gradMix = 0.5 + 0.5 * sin((vTunnelU * 2.2 - uColorPhase) * 6.2831853 + vTunnelV * 3.14159265);
+          diffuseColor.rgb = mix(uPrimaryColor, uAccentColor, gradMix);
+        } else if (uColorMode >= 1.5) {
+          diffuseColor.rgb = tunnelHueColor(fract(vTunnelU * 1.15 - uColorPhase + vTunnelV * 0.25 + uHueShift));
+        }`
+            : ''
+        }
         float tunnelExitFade = 1.0 - smoothstep(max(0.0, uExitCutU - 0.16), uExitCutU, vTunnelU) * uExitFeather;
         float tunnelEntryFade = mix(1.0, smoothstep(0.0, 0.08, vTunnelU), uEntryFeather);
         float tunnelEdgeFade = tunnelExitFade * tunnelEntryFade;
@@ -389,6 +428,22 @@ function applyTunnelExitFeather(
         outgoingLight *= tunnelExitLightFade * tunnelEntryLightFade;
         #include <opaque_fragment>`,
       );
+
+    if (isSolid) {
+      frag = frag.replace(
+        '#include <emissivemap_fragment>',
+        `if (uColorMode > 0.5 && uColorMode < 1.5) {
+          float gradMix = 0.5 + 0.5 * sin((vTunnelU * 2.2 - uColorPhase) * 6.2831853 + vTunnelV * 3.14159265);
+          totalEmissiveRadiance = mix(uPrimaryColor, uAccentColor, gradMix) * uEmissiveGain;
+        } else if (uColorMode >= 1.5) {
+          vec3 rainbowCol = tunnelHueColor(fract(vTunnelU * 1.15 - uColorPhase + vTunnelV * 0.25 + uHueShift));
+          totalEmissiveRadiance = rainbowCol * uEmissiveGain;
+        }
+        #include <emissivemap_fragment>`,
+      );
+    }
+
+    shader.fragmentShader = frag;
   };
   material.needsUpdate = true;
 }
@@ -1604,6 +1659,12 @@ export function createTunnelSystem(
     uExitFeather: { value: 0.0 },
     uWindowStartU: { value: 0.0 },
     uEntryFeather: { value: 0.0 },
+    uColorMode: { value: 0.0 },
+    uPrimaryColor: { value: new THREE.Color(0x00f0ff) },
+    uAccentColor: { value: new THREE.Color(0xff007f) },
+    uColorPhase: { value: 0.0 },
+    uHueShift: { value: 0.0 },
+    uEmissiveGain: { value: 1.35 },
   };
 
   const tunnelWireMat = new THREE.MeshBasicMaterial({
@@ -1613,7 +1674,7 @@ export function createTunnelSystem(
     opacity: 0.65,
     side: THREE.DoubleSide,
   });
-  applyTunnelExitFeather(tunnelWireMat, tunnelExitUniforms);
+  applyTunnelExitFeather(tunnelWireMat, tunnelExitUniforms, false);
 
   const tunnelSolidMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -1630,7 +1691,7 @@ export function createTunnelSystem(
     opacity: 0.94,
     side: THREE.DoubleSide,
   });
-  applyTunnelExitFeather(tunnelSolidMat, tunnelExitUniforms);
+  applyTunnelExitFeather(tunnelSolidMat, tunnelExitUniforms, true);
 
   const tunnelMesh = new THREE.Mesh(
     tunnelGeo,
@@ -2181,6 +2242,11 @@ export function createTunnelSystem(
 
   const tunnelPrimaryColor = new THREE.Color(0x00f0ff);
   const tunnelAccentColor = new THREE.Color(0xff007f);
+  const resolvedPrimaryScratch = new THREE.Color(0x00f0ff);
+  const resolvedAccentScratch = new THREE.Color(0xff007f);
+  const resolvedWallBaseScratch = new THREE.Color(0xffffff);
+  let tunnelColorPhase = 0;
+  let reactiveColorMix = 0;
   const portalPrimaryColor = new THREE.Color(0x00f0ff);
   const portalAccentColor = new THREE.Color(0xff007f);
   const ringCustomColorObj = new THREE.Color(0x00f0ff);
@@ -3445,32 +3511,115 @@ export function createTunnelSystem(
       tunnelMesh.visible = wantTubeMesh;
       ringGroup.visible = wantRingGroup;
 
-      const resolvedTunnelPrimary =
-        isExitingOrGliding && exitingTunnelActive && !activeEffects.tunnel
-          ? exitingPrimaryColor
-          : tunnelClip?.tunnelPrimaryColor
-            ? new THREE.Color(tunnelClip.tunnelPrimaryColor)
-            : tunnelOverridePalette
-              ? new THREE.Color(tunnelOverridePalette.tunnelHex)
-              : tunnelPrimaryColor;
-      const resolvedTunnelAccent =
-        isExitingOrGliding && exitingTunnelActive && !activeEffects.tunnel
-          ? exitingAccentColor
-          : tunnelClip?.tunnelAccentColor
-            ? new THREE.Color(tunnelClip.tunnelAccentColor)
-            : tunnelOverridePalette
-              ? new THREE.Color(tunnelOverridePalette.accentHex)
-              : tunnelAccentColor;
+      const colorMode: TunnelColorMode =
+        tunnelClip?.tunnelColorMode ??
+        (tunnelClip?.tunnelPrimaryColor ||
+        tunnelClip?.tunnelAccentColor ||
+        tunnelClip?.tunnelWallBaseColor
+          ? 'custom'
+          : 'theme');
+      const hueShiftDeg = tunnelClip?.tunnelHueShift ?? 0;
+      const hueShiftTurns = hueShiftDeg / 360;
+      const cycleSpeed = tunnelClip?.tunnelColorCycleSpeed ?? 1.0;
+
+      if (isExitingOrGliding && exitingTunnelActive && !activeEffects.tunnel) {
+        resolvedPrimaryScratch.copy(exitingPrimaryColor);
+        resolvedAccentScratch.copy(exitingAccentColor);
+        resolvedWallBaseScratch.setHex(0xffffff);
+      } else {
+        if (colorMode === 'theme' && !tunnelClip?.tunnelPrimaryColor) {
+          if (tunnelOverridePalette) {
+            resolvedPrimaryScratch.setHex(tunnelOverridePalette.tunnelHex);
+          } else {
+            resolvedPrimaryScratch.copy(tunnelPrimaryColor);
+          }
+        } else if (tunnelClip?.tunnelPrimaryColor) {
+          resolvedPrimaryScratch.set(tunnelClip.tunnelPrimaryColor);
+        } else if (tunnelOverridePalette) {
+          resolvedPrimaryScratch.setHex(tunnelOverridePalette.tunnelHex);
+        } else {
+          resolvedPrimaryScratch.copy(tunnelPrimaryColor);
+        }
+
+        if (colorMode === 'theme' && !tunnelClip?.tunnelAccentColor) {
+          if (tunnelOverridePalette) {
+            resolvedAccentScratch.setHex(tunnelOverridePalette.accentHex);
+          } else {
+            resolvedAccentScratch.copy(tunnelAccentColor);
+          }
+        } else if (tunnelClip?.tunnelAccentColor) {
+          resolvedAccentScratch.set(tunnelClip.tunnelAccentColor);
+        } else if (tunnelOverridePalette) {
+          resolvedAccentScratch.setHex(tunnelOverridePalette.accentHex);
+        } else {
+          resolvedAccentScratch.copy(tunnelAccentColor);
+        }
+
+        if (tunnelClip?.tunnelWallBaseColor) {
+          resolvedWallBaseScratch.set(tunnelClip.tunnelWallBaseColor);
+        } else {
+          resolvedWallBaseScratch.setHex(0xffffff);
+        }
+
+        if (Math.abs(hueShiftDeg) > 0.01) {
+          resolvedPrimaryScratch.offsetHSL(hueShiftTurns, 0, 0);
+          resolvedAccentScratch.offsetHSL(hueShiftTurns, 0, 0);
+          if (tunnelClip?.tunnelWallBaseColor) {
+            resolvedWallBaseScratch.offsetHSL(hueShiftTurns, 0, 0);
+          }
+        }
+      }
+
+      if (colorMode === 'reactive') {
+        const targetMix = THREE.MathUtils.clamp(
+          tunnelMetrics.bassEnergy * 0.78 * tunnelReactivity +
+            tunnelDropFlash * 0.65 +
+            tunnelMetrics.midEnergy * 0.25,
+          0,
+          1,
+        );
+        reactiveColorMix = THREE.MathUtils.damp(reactiveColorMix, targetMix, 10, delta);
+        resolvedPrimaryScratch.lerp(resolvedAccentScratch, reactiveColorMix);
+        tunnelExitUniforms.uColorMode.value = 0.0;
+      } else if (colorMode === 'gradient') {
+        if (isPlaying && !reducedMotion) {
+          tunnelColorPhase = (tunnelColorPhase + activeDelta * 0.22 * cycleSpeed) % 1000;
+        }
+        tunnelExitUniforms.uColorMode.value = 1.0;
+        tunnelExitUniforms.uPrimaryColor.value.copy(resolvedPrimaryScratch);
+        tunnelExitUniforms.uAccentColor.value.copy(resolvedAccentScratch);
+        tunnelExitUniforms.uColorPhase.value = tunnelColorPhase;
+      } else if (colorMode === 'rainbow') {
+        if (isPlaying && !reducedMotion) {
+          tunnelColorPhase = (tunnelColorPhase + activeDelta * 0.35 * cycleSpeed) % 1000;
+        }
+        tunnelExitUniforms.uColorMode.value = 2.0;
+        tunnelExitUniforms.uColorPhase.value = tunnelColorPhase;
+        tunnelExitUniforms.uHueShift.value = hueShiftTurns;
+        resolvedPrimaryScratch.setHSL(
+          (((0.15 - tunnelColorPhase + hueShiftTurns) % 1) + 1) % 1,
+          0.95,
+          0.55,
+        );
+      } else {
+        tunnelExitUniforms.uColorMode.value = 0.0;
+      }
+
+      const resolvedTunnelPrimary = resolvedPrimaryScratch;
+      const resolvedTunnelAccent = resolvedAccentScratch;
 
       tunnelWireMat.opacity = Math.min(1, tunnelFadeOpacity * tunnelIntensity);
       tunnelWireMat.color.copy(resolvedTunnelPrimary);
 
       if (wantTubeMesh && useSolidTunnelMat) {
-        tunnelSolidMat.opacity = Math.min(0.98, tunnelFadeOpacity * 1.15 * tunnelIntensity);
-        tunnelSolidMat.emissive.copy(resolvedTunnelPrimary);
-        tunnelSolidMat.emissiveIntensity =
+        const emissiveGain =
           (0.95 + tunnelMetrics.bassEnergy * 1.15 * tunnelReactivity + tunnelDropFlash * 1.2) *
           tunnelIntensity;
+        tunnelSolidMat.opacity = Math.min(0.98, tunnelFadeOpacity * 1.15 * tunnelIntensity);
+        tunnelSolidMat.color.copy(resolvedWallBaseScratch);
+        tunnelSolidMat.emissive.copy(resolvedTunnelPrimary);
+        tunnelSolidMat.emissiveIntensity = emissiveGain;
+        tunnelExitUniforms.uEmissiveGain.value = emissiveGain;
         if (isPlaying && !reducedMotion) {
           textureScrollU =
             (textureScrollU -
