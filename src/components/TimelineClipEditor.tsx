@@ -1534,6 +1534,46 @@ export function TimelineClipEditor({
                 </button>
               </div>
 
+              <div
+                role="group"
+                aria-label="Tunnel wall built-in light rings"
+                className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+              >
+                <span className="text-[11px] text-slate-400 pl-1.5 pr-0.5">Light Rings</span>
+                <button
+                  type="button"
+                  aria-pressed={editingClip.tunnelLightRings !== false}
+                  onClick={() =>
+                    onUpdateClip(editingClip.id, {
+                      tunnelLightRings: undefined,
+                    })
+                  }
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                    editingClip.tunnelLightRings !== false
+                      ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  On
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={editingClip.tunnelLightRings === false}
+                  onClick={() =>
+                    onUpdateClip(editingClip.id, {
+                      tunnelLightRings: false,
+                    })
+                  }
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                    editingClip.tunnelLightRings === false
+                      ? 'bg-slate-700/80 text-slate-100 border border-slate-500/50'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  Off
+                </button>
+              </div>
+
               {editingClip.tunnelWallRotation === true && (
                 <AnimatableSlider
                   label="Speed"
@@ -1687,7 +1727,7 @@ export function TimelineClipEditor({
                   min={-0.6}
                   max={0.6}
                   step={0.02}
-                  value={editingClip.tunnelTwistRate ?? 0.18}
+                  value={editingClip.tunnelTwistRate ?? 0}
                   formatValue={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`}
                   displayValue={editingClip.tunnelTwistRate === undefined ? 'Auto' : undefined}
                   sliderWidthClass="w-18"

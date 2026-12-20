@@ -1024,10 +1024,15 @@ export function SubspaceCanvas({
           prevScrollerTrackPct = scrollerTrackPct;
         }
 
+        let tunnelAutoRingsEnabled = false;
         if (cueModeRef.current === 'timeline') {
           const pct = engine.getCurrentProgressPercent() ?? 0;
           const composed: VisualEffectsConfig = {
             ...activeEnv.effects,
+            solidTunnel: tunnelEnv.effects.solidTunnel,
+            tunnelTextureStyle: tunnelEnv.effects.tunnelTextureStyle,
+            tunnelWallRotation: tunnelEnv.effects.tunnelWallRotation,
+            tunnelWallRotationSpeed: tunnelEnv.effects.tunnelWallRotationSpeed,
             tunnel: false,
             tunnelRings: false,
             warpPortals: false,
@@ -1064,6 +1069,13 @@ export function SubspaceCanvas({
           };
 
           let pathClaimed = false;
+          let tunnelAutoRingsSource: {
+            clip: TimelineEffectClip;
+            fadeFactor: number;
+            intensity: number;
+            reactivity: number;
+            trackIndex: number;
+          } | null = null;
           for (let t = 0; t < nleTracks.length; t++) {
             const nleTrack = nleTracks[t];
             if (nleTrack.muted) continue;
@@ -1168,6 +1180,7 @@ export function SubspaceCanvas({
               tunnelScrollSpeed: activeClip.tunnelScrollSpeed,
               tunnelTwistRate: activeClip.tunnelTwistRate,
               tunnelReverse: activeClip.tunnelReverse,
+              tunnelLightRings: activeClip.tunnelLightRings,
               tunnelColorMode: activeClip.tunnelColorMode,
               tunnelPrimaryColor: activeClip.tunnelPrimaryColor,
               tunnelAccentColor: activeClip.tunnelAccentColor,
@@ -1544,6 +1557,15 @@ export function SubspaceCanvas({
               if (activeClip.tunnelWallRotationSpeed !== undefined) {
                 composed.tunnelWallRotationSpeed = activeClip.tunnelWallRotationSpeed;
               }
+              if (activeClip.tunnelLightRings !== false) {
+                tunnelAutoRingsSource = {
+                  clip: activeClip,
+                  fadeFactor,
+                  intensity: (activeClip.intensity ?? 1.0) * fadeFactor * pulseIntensityMul,
+                  reactivity: (activeClip.reactivity ?? 1.0) * sensScale * pulseReactivityMul,
+                  trackIndex: t,
+                };
+              }
             }
             const hasClipPathSettings =
               (activeClip.tunnelPathKeyframes?.length ?? 0) > 0 ||
@@ -1633,6 +1655,24 @@ export function SubspaceCanvas({
                 }
               }
             }
+          }
+          if (!composed.tunnelRings && tunnelAutoRingsSource) {
+            composed.tunnelRings = true;
+            tunnelAutoRingsEnabled = true;
+            claimedTrackIndex.tunnelRings = tunnelAutoRingsSource.trackIndex;
+            clipOverrides.tunnelRings = {
+              intensity: tunnelAutoRingsSource.intensity,
+              reactivity: tunnelAutoRingsSource.reactivity,
+              beatSync: tunnelAutoRingsSource.clip.beatSync,
+              tunnelRadius: tunnelAutoRingsSource.clip.tunnelRadius,
+              tunnelFlightSpeed: tunnelAutoRingsSource.clip.tunnelFlightSpeed,
+              tunnelTwistRate: tunnelAutoRingsSource.clip.tunnelTwistRate,
+              ringCount: 39,
+              ringThickness: 1.15,
+              ringReverse: tunnelAutoRingsSource.clip.tunnelReverse,
+              fadeFactor: tunnelAutoRingsSource.fadeFactor,
+              postFx: tunnelAutoRingsSource.clip.postFx,
+            };
           }
           activeEffects = composed;
         }
@@ -2681,7 +2721,8 @@ export function SubspaceCanvas({
             scene.fog.density = doomResult.fogDensity;
           } else {
             scene.fog.color.setHex(0x030308);
-            scene.fog.density = 0.0085 * altFogScale;
+            const baseFogDensity = activeEffects.tunnel ? 0.0055 : 0.0085;
+            scene.fog.density = baseFogDensity * altFogScale;
           }
         }
 
@@ -3278,7 +3319,7 @@ export function SubspaceCanvas({
           },
           depthTests: {
             tunnel: true,
-            tunnelRings: !hasDepthWriterBelow(ringsOrder),
+            tunnelRings: tunnelAutoRingsEnabled ? true : !hasDepthWriterBelow(ringsOrder),
             warpPortals: true,
           },
           clearDepthBefore: {

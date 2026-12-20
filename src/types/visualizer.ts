@@ -1640,6 +1640,7 @@ export interface TimelineEffectClip {
   tunnelImageBrightness?: number;
   tunnelWallRotation?: boolean;
   tunnelWallRotationSpeed?: number;
+  tunnelLightRings?: boolean;
   tunnelPathMode?: TunnelPathMode;
   tunnelStraightLength?: number;
   tunnelTurnLength?: number;
@@ -2030,6 +2031,7 @@ export interface EffectLayerRuntimeOverride {
   tunnelScrollSpeed?: number;
   tunnelTwistRate?: number;
   tunnelReverse?: boolean;
+  tunnelLightRings?: boolean;
   tunnelColorMode?: TunnelColorMode;
   tunnelPrimaryColor?: string;
   tunnelAccentColor?: string;
@@ -2407,6 +2409,7 @@ export function hasClipCustomSettings(clip: TimelineEffectClip): boolean {
     clip.tunnelImageBrightness !== undefined ||
     clip.tunnelWallRotation !== undefined ||
     clip.tunnelWallRotationSpeed !== undefined ||
+    clip.tunnelLightRings !== undefined ||
     clip.tunnelPathMode !== undefined ||
     clip.tunnelStraightLength !== undefined ||
     clip.tunnelTurnLength !== undefined ||

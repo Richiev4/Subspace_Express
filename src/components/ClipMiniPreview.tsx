@@ -2456,21 +2456,12 @@ export function ClipMiniPreview({
         Math.min(RING_COUNT, Math.round(((c.ringCount ?? 52) / 52) * RING_COUNT)),
       );
       tunnelMesh.visible = c.effectKey === 'tunnel';
+      const showPreviewRings =
+        c.effectKey === 'tunnelRings' ||
+        (c.effectKey === 'tunnel' && c.tunnelLightRings !== false);
       for (let i = 0; i < rings.length; i++) {
         rings[i].visible =
-          !isPortal &&
-          !isVector &&
-          !isPlane &&
-          !isCity &&
-          !isDoomMaze &&
-          !isCloud &&
-          !isSpikeBall &&
-          !isRetroEffect &&
-          !isModernEffect &&
-          !isMilkdrop &&
-          !isImageWarp &&
-          !isNeonArt &&
-          (c.effectKey !== 'tunnelRings' || i < activeRingCount);
+          showPreviewRings && (c.effectKey !== 'tunnelRings' || i < activeRingCount);
       }
       portalGroup.visible = isPortal;
       vectorPreviewGroup.visible = isVector || (isCity && cityCompanion === 'vectorModels');

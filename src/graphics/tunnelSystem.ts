@@ -156,6 +156,10 @@ const TUNNEL_SEG_STEP = TUNNEL_TOTAL_SPAN / TUNNEL_SEGMENTS;
 const TUNNEL_BEHIND_SEGMENTS = 10;
 const TUNNEL_RING_COUNT = 52;
 const TUNNEL_RING_STEP_SPACING = TUNNEL_TOTAL_SPAN / TUNNEL_RING_COUNT;
+const DEFAULT_TUNNEL_ROUNDNESS = 0.35;
+const DEFAULT_TUNNEL_RADIUS = 6.9;
+const PREVIEW_TUBE_WORLD_LENGTH = 42 * 10;
+const TUNNEL_UV_SCALE = (TUNNEL_TOTAL_SPAN * TUNNEL_STEP_Z) / PREVIEW_TUBE_WORLD_LENGTH;
 const INITIAL_CAMERA_STEP = 0.006 * TUNNEL_TOTAL_SPAN;
 const PORTAL_TUBE_LENGTH = 160;
 const PORTAL_MOUTH_RADIUS = 8.6;
@@ -374,14 +378,19 @@ function applyTunnelExitFeather(
         `#include <common>
         uniform float uWindowStartU;
         varying float vTunnelU;
+        varying float vTunnelWorldU;
         varying float vTunnelV;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vTunnelU = uv.x - uWindowStartU;
+        vTunnelWorldU = uv.x;
         vTunnelV = uv.y;`,
       );
+
+    const gradU = (2.2 * TUNNEL_UV_SCALE).toFixed(4);
+    const rainbowU = (1.15 * TUNNEL_UV_SCALE).toFixed(4);
 
     let frag = shader.fragmentShader
       .replace(
@@ -397,6 +406,7 @@ function applyTunnelExitFeather(
         uniform float uHueShift;
         uniform float uEmissiveGain;
         varying float vTunnelU;
+        varying float vTunnelWorldU;
         varying float vTunnelV;
         vec3 tunnelHueColor(float h) {
           vec3 k = vec3(1.0, 2.0 / 3.0, 1.0 / 3.0);
@@ -410,10 +420,10 @@ function applyTunnelExitFeather(
         ${
           !isSolid
             ? `if (uColorMode > 0.5 && uColorMode < 1.5) {
-          float gradMix = 0.5 + 0.5 * sin((vTunnelU * 2.2 - uColorPhase) * 6.2831853 + vTunnelV * 3.14159265);
+          float gradMix = 0.5 + 0.5 * sin((vTunnelWorldU * ${gradU} - uColorPhase) * 6.2831853 + vTunnelV * 3.14159265);
           diffuseColor.rgb = mix(uPrimaryColor, uAccentColor, gradMix);
         } else if (uColorMode >= 1.5) {
-          diffuseColor.rgb = tunnelHueColor(fract(vTunnelU * 1.15 - uColorPhase + vTunnelV * 0.25 + uHueShift));
+          diffuseColor.rgb = tunnelHueColor(fract(vTunnelWorldU * ${rainbowU} - uColorPhase + vTunnelV * 0.25 + uHueShift));
         }`
             : ''
         }
@@ -437,10 +447,10 @@ function applyTunnelExitFeather(
       frag = frag.replace(
         '#include <emissivemap_fragment>',
         `if (uColorMode > 0.5 && uColorMode < 1.5) {
-          float gradMix = 0.5 + 0.5 * sin((vTunnelU * 2.2 - uColorPhase) * 6.2831853 + vTunnelV * 3.14159265);
+          float gradMix = 0.5 + 0.5 * sin((vTunnelWorldU * ${gradU} - uColorPhase) * 6.2831853 + vTunnelV * 3.14159265);
           totalEmissiveRadiance = mix(uPrimaryColor, uAccentColor, gradMix) * uEmissiveGain;
         } else if (uColorMode >= 1.5) {
-          vec3 rainbowCol = tunnelHueColor(fract(vTunnelU * 1.15 - uColorPhase + vTunnelV * 0.25 + uHueShift));
+          vec3 rainbowCol = tunnelHueColor(fract(vTunnelWorldU * ${rainbowU} - uColorPhase + vTunnelV * 0.25 + uHueShift));
           totalEmissiveRadiance = rainbowCol * uEmissiveGain;
         }
         #include <emissivemap_fragment>`,
@@ -1147,6 +1157,7 @@ interface StreamingTunnelBuffer {
     wallRotationAngle?: number,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate?: number,
   ) => void;
   advanceTo: (
     profile: TunnelProfile,
@@ -1155,6 +1166,7 @@ interface StreamingTunnelBuffer {
     wallRotationAngle?: number,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate?: number,
   ) => void;
   retreatTo: (
     profile: TunnelProfile,
@@ -1163,12 +1175,14 @@ interface StreamingTunnelBuffer {
     wallRotationAngle?: number,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate?: number,
   ) => void;
   applyWallRotation: (
     profile: TunnelProfile,
     wallRotationAngle: number,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate?: number,
   ) => void;
 }
 
@@ -1181,11 +1195,12 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
   const normArray = new Float32Array(vertexCount * 3);
   const uvArray = new Float32Array(vertexCount * 2);
 
-  // Cached per-ring centerline & orthonormal frame for fast zero-GC wall rotation
+  // Cached per-ring centerline, orthonormal frame & world step for fast zero-GC wall rotation/twist
   const ringCenters = new Float32Array(ringCount * 3);
   const ringRights = new Float32Array(ringCount * 3);
   const ringUps = new Float32Array(ringCount * 3);
   const ringForwards = new Float32Array(ringCount * 3);
+  const ringSteps = new Float32Array(ringCount);
 
   // Cached unit cross-section tables per roundness value
   let cachedRoundness = -1;
@@ -1250,8 +1265,8 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
   const writeRingGeometry = (
     localIdx: number,
     profile: TunnelProfile,
-    cosR: number,
-    sinR: number,
+    wallRotationAngle: number,
+    twistRate: number,
     overrideRadius?: number,
   ) => {
     const base3 = localIdx * 3;
@@ -1270,6 +1285,10 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     const fx = ringForwards[base3];
     const fy = ringForwards[base3 + 1];
     const fz = ringForwards[base3 + 2];
+
+    const angle = wallRotationAngle + ringSteps[localIdx] * twistRate * 0.14;
+    const cosR = Math.cos(angle);
+    const sinR = Math.sin(angle);
 
     const rRx = rx0 * cosR + ux0 * sinR;
     const rRy = ry0 * cosR + uy0 * sinR;
@@ -1312,8 +1331,8 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     localIdx: number,
     globalSegIdx: number,
     profile: TunnelProfile,
-    cosR: number,
-    sinR: number,
+    wallRotationAngle: number,
+    twistRate: number,
     overrideRadius?: number,
   ) => {
     const step = globalSegIdx * TUNNEL_SEG_STEP;
@@ -1336,8 +1355,9 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     ringForwards[base3] = ringForward.x;
     ringForwards[base3 + 1] = ringForward.y;
     ringForwards[base3 + 2] = ringForward.z;
+    ringSteps[localIdx] = step;
 
-    writeRingGeometry(localIdx, profile, cosR, sinR, overrideRadius);
+    writeRingGeometry(localIdx, profile, wallRotationAngle, twistRate, overrideRadius);
 
     const uCoord = globalSegIdx / TUNNEL_SEGMENTS;
     const baseVert = localIdx * ringStride;
@@ -1354,12 +1374,11 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     wallRotationAngle = 0,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate = 0,
   ) => {
     ensureCrossSectionTable(overrideRoundness ?? profile.roundness);
-    const cosR = Math.cos(wallRotationAngle);
-    const sinR = Math.sin(wallRotationAngle);
     for (let i = 0; i <= TUNNEL_SEGMENTS; i++) {
-      writeRing(i, headSeg + i, profile, cosR, sinR, overrideRadius);
+      writeRing(i, headSeg + i, profile, wallRotationAngle, twistRate, overrideRadius);
     }
     posAttr.needsUpdate = true;
     normAttr.needsUpdate = true;
@@ -1374,17 +1393,16 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     wallRotationAngle = 0,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate = 0,
   ) => {
     const shift = nextHeadSeg - prevHeadSeg;
     if (shift <= 0) return;
     if (shift >= TUNNEL_SEGMENTS) {
-      writeAll(profile, nextHeadSeg, wallRotationAngle, overrideRoundness, overrideRadius);
+      writeAll(profile, nextHeadSeg, wallRotationAngle, overrideRoundness, overrideRadius, twistRate);
       return;
     }
 
     ensureCrossSectionTable(overrideRoundness ?? profile.roundness);
-    const cosR = Math.cos(wallRotationAngle);
-    const sinR = Math.sin(wallRotationAngle);
 
     const floatShift3 = shift * ringStride * 3;
     const floatShift2 = shift * ringStride * 2;
@@ -1396,10 +1414,11 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     ringRights.copyWithin(0, ringShift3);
     ringUps.copyWithin(0, ringShift3);
     ringForwards.copyWithin(0, ringShift3);
+    ringSteps.copyWithin(0, shift);
 
     const startLocal = TUNNEL_SEGMENTS - shift + 1;
     for (let i = startLocal; i <= TUNNEL_SEGMENTS; i++) {
-      writeRing(i, nextHeadSeg + i, profile, cosR, sinR, overrideRadius);
+      writeRing(i, nextHeadSeg + i, profile, wallRotationAngle, twistRate, overrideRadius);
     }
 
     posAttr.needsUpdate = true;
@@ -1414,17 +1433,16 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     wallRotationAngle = 0,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate = 0,
   ) => {
     const shift = prevHeadSeg - nextHeadSeg;
     if (shift <= 0) return;
     if (shift >= TUNNEL_SEGMENTS) {
-      writeAll(profile, nextHeadSeg, wallRotationAngle, overrideRoundness, overrideRadius);
+      writeAll(profile, nextHeadSeg, wallRotationAngle, overrideRoundness, overrideRadius, twistRate);
       return;
     }
 
     ensureCrossSectionTable(overrideRoundness ?? profile.roundness);
-    const cosR = Math.cos(wallRotationAngle);
-    const sinR = Math.sin(wallRotationAngle);
 
     const copyRings = TUNNEL_SEGMENTS + 1 - shift;
     posArray.copyWithin(shift * ringStride * 3, 0, copyRings * ringStride * 3);
@@ -1434,9 +1452,10 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     ringRights.copyWithin(shift * 3, 0, copyRings * 3);
     ringUps.copyWithin(shift * 3, 0, copyRings * 3);
     ringForwards.copyWithin(shift * 3, 0, copyRings * 3);
+    ringSteps.copyWithin(shift, 0, copyRings);
 
     for (let i = 0; i < shift; i++) {
-      writeRing(i, nextHeadSeg + i, profile, cosR, sinR, overrideRadius);
+      writeRing(i, nextHeadSeg + i, profile, wallRotationAngle, twistRate, overrideRadius);
     }
 
     posAttr.needsUpdate = true;
@@ -1449,12 +1468,11 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
     wallRotationAngle: number,
     overrideRoundness?: number,
     overrideRadius?: number,
+    twistRate = 0,
   ) => {
     ensureCrossSectionTable(overrideRoundness ?? profile.roundness);
-    const cosR = Math.cos(wallRotationAngle);
-    const sinR = Math.sin(wallRotationAngle);
     for (let i = 0; i <= TUNNEL_SEGMENTS; i++) {
-      writeRingGeometry(i, profile, cosR, sinR, overrideRadius);
+      writeRingGeometry(i, profile, wallRotationAngle, twistRate, overrideRadius);
     }
     posAttr.needsUpdate = true;
     normAttr.needsUpdate = true;
@@ -1463,32 +1481,21 @@ function createStreamingTunnelBuffer(): StreamingTunnelBuffer {
   return { geometry, writeAll, advanceTo, retreatTo, applyWallRotation };
 }
 
-function createRandomTunnelProfile(previousRoundnessIndex?: number): TunnelProfile {
-  let roundnessIndex = Math.floor(Math.random() * ROUNDNESS_LEVELS.length);
-  if (
-    previousRoundnessIndex !== undefined &&
-    ROUNDNESS_LEVELS.length > 1 &&
-    roundnessIndex === previousRoundnessIndex
-  ) {
-    roundnessIndex =
-      (roundnessIndex + 1 + Math.floor(Math.random() * (ROUNDNESS_LEVELS.length - 1))) %
-      ROUNDNESS_LEVELS.length;
-  }
-
+function createRandomTunnelProfile(_previousRoundnessIndex?: number): TunnelProfile {
   return {
-    roundnessIndex,
-    roundness: ROUNDNESS_LEVELS[roundnessIndex],
+    roundnessIndex: 2,
+    roundness: DEFAULT_TUNNEL_ROUNDNESS,
     radialSegments: TUNNEL_RADIAL_SEGMENTS,
-    radius: 7.0 + Math.random() * 1.6,
+    radius: DEFAULT_TUNNEL_RADIUS,
     ampX: 8.5 + Math.random() * 7.5,
     freqX: 0.13 + Math.random() * 0.11,
     phaseX: Math.random() * Math.PI * 2,
     ampY: 6.5 + Math.random() * 6.5,
     freqY: 0.11 + Math.random() * 0.11,
     phaseY: Math.random() * Math.PI * 2,
-    twistRate: (Math.random() < 0.5 ? -1 : 1) * (0.14 + Math.random() * 0.22),
-    invertPalette: Math.random() < 0.45,
-    hueShift: (Math.random() - 0.5) * 0.14,
+    twistRate: 0,
+    invertPalette: false,
+    hueShift: 0,
     pathSeed: Math.floor(Math.random() * 0x7fffffff) + 1,
   };
 }
@@ -1768,7 +1775,7 @@ export function createTunnelImageTextureCache(maxAnisotropy: number): TunnelImag
         tex.wrapT = desiredWrap;
         tex.needsUpdate = true;
       }
-      const safeU = Math.max(0.5, Math.min(32, repeatU));
+      const safeU = Math.max(0.5, Math.min(72, repeatU));
       const clampedV = Math.max(1, Math.min(16, repeatV));
       const safeV = mirror
         ? Math.max(2, Math.round(clampedV / 2) * 2)
@@ -1837,17 +1844,17 @@ export function createTunnelSystem(
   scene.add(tunnelGroup);
 
   let activeProfile: TunnelProfile = {
-    roundnessIndex: ROUNDNESS_LEVELS.length - 1,
-    roundness: 1.0,
+    roundnessIndex: 2,
+    roundness: DEFAULT_TUNNEL_ROUNDNESS,
     radialSegments: TUNNEL_RADIAL_SEGMENTS,
-    radius: 7.5,
+    radius: DEFAULT_TUNNEL_RADIUS,
     ampX: 10.0,
     freqX: 0.18,
     phaseX: 0,
     ampY: 8.0,
     freqY: 0.14,
     phaseY: 0,
-    twistRate: 0.18,
+    twistRate: 0,
     invertPalette: false,
     hueShift: 0,
     pathSeed: 133742,
@@ -1863,6 +1870,13 @@ export function createTunnelSystem(
     circuit: createTunnelTextureSet('circuit', maxAnisotropy),
     carbon: createTunnelTextureSet('carbon', maxAnisotropy),
   };
+  Object.values(tunnelTextureSets).forEach((set) => {
+    const scaledRepeatU = set.albedo.repeat.x * TUNNEL_UV_SCALE;
+    set.albedo.repeat.x = scaledRepeatU;
+    set.emissive.repeat.x = scaledRepeatU;
+    set.bump.repeat.x = scaledRepeatU;
+    set.roughness.repeat.x = scaledRepeatU;
+  });
   const getProceduralTexSet = (style: TunnelTextureStyle): TunnelTextureSet =>
     style === 'image' ? tunnelTextureSets.hex : tunnelTextureSets[style];
   const tunnelImageCache = createTunnelImageTextureCache(maxAnisotropy);
@@ -1883,14 +1897,14 @@ export function createTunnelSystem(
     uAccentColor: { value: new THREE.Color(0xff007f) },
     uColorPhase: { value: 0.0 },
     uHueShift: { value: 0.0 },
-    uEmissiveGain: { value: 1.35 },
+    uEmissiveGain: { value: 1.45 },
   };
 
   const tunnelWireMat = new THREE.MeshBasicMaterial({
     color: 0x00f0ff,
     wireframe: true,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.72,
     side: THREE.DoubleSide,
   });
   applyTunnelExitFeather(tunnelWireMat, tunnelExitUniforms, false);
@@ -1900,12 +1914,11 @@ export function createTunnelSystem(
     map: activeTexSet.albedo,
     emissive: new THREE.Color(0x00f0ff),
     emissiveMap: activeTexSet.emissive,
-    emissiveIntensity: 1.35,
+    emissiveIntensity: 1.45,
     bumpMap: activeTexSet.bump,
-    bumpScale: 0.16,
-    roughnessMap: activeTexSet.roughness,
-    roughness: 0.48,
-    metalness: 0.72,
+    bumpScale: 0.08,
+    roughness: 0.45,
+    metalness: 0.7,
     transparent: true,
     opacity: 0.94,
     side: THREE.DoubleSide,
@@ -2138,7 +2151,14 @@ export function createTunnelSystem(
     };
     headSegIndex = 0;
     tunnelExitUniforms.uWindowStartU.value = 0;
-    tunnelBuffer.writeAll(activeProfile, headSegIndex, wallRotationAngle);
+    tunnelBuffer.writeAll(
+      activeProfile,
+      headSegIndex,
+      wallRotationAngle,
+      lastAppliedTunnelRoundness,
+      lastAppliedTunnelRadius,
+      lastAppliedTunnelTwist,
+    );
     lastAppliedWallRotation = wallRotationAngle;
     tunnelGeo.setDrawRange(0, Infinity);
 
@@ -2456,6 +2476,7 @@ export function createTunnelSystem(
   let lastAppliedWallRotation = 0;
   let lastAppliedTunnelRoundness = activeProfile.roundness;
   let lastAppliedTunnelRadius = activeProfile.radius;
+  let lastAppliedTunnelTwist = activeProfile.twistRate;
   let lastAppliedRingShape: TunnelRingShape = 'auto';
   let pendingStarfieldEntry = false;
 
@@ -2862,6 +2883,7 @@ export function createTunnelSystem(
       } else if (
         prevActiveTunnelRings &&
         !timelineSeeked &&
+        tunnelClip?.tunnelLightRings !== false &&
         tunnelFadeOpacity > 0.02 &&
         lastActiveRingsIntensity > 0.02 &&
         tunnelPhase !== 'EXITING_TUBE' &&
@@ -2945,9 +2967,12 @@ export function createTunnelSystem(
 
       const tunnelIntensity = tunnelClip?.intensity ?? 1.0;
       const tunnelReactivity = tunnelClip?.reactivity ?? 1.0;
-      const effectiveTunnelRoundness = tunnelClip?.tunnelRoundness ?? activeProfile.roundness;
+      const effectiveTunnelRoundness = tunnelClip?.tunnelRoundness ?? DEFAULT_TUNNEL_ROUNDNESS;
+      const rawTunnelRadius = tunnelClip?.tunnelRadius ?? ringsClip?.tunnelRadius;
       const effectiveTunnelRadius =
-        tunnelClip?.tunnelRadius ?? ringsClip?.tunnelRadius ?? activeProfile.radius;
+        rawTunnelRadius !== undefined
+          ? rawTunnelRadius * (DEFAULT_TUNNEL_RADIUS / 7.5)
+          : DEFAULT_TUNNEL_RADIUS;
       currentTunnelRadius = effectiveTunnelRadius;
       const tunnelFlightSpeed =
         (activeEffects.tunnel ? tunnelClip?.tunnelFlightSpeed : ringsClip?.tunnelFlightSpeed) ??
@@ -2956,7 +2981,7 @@ export function createTunnelSystem(
         1.0;
       const tunnelScrollSpeed = tunnelClip?.tunnelScrollSpeed ?? 1.0;
       const effectiveTwistRate =
-        tunnelClip?.tunnelTwistRate ?? ringsClip?.tunnelTwistRate ?? activeProfile.twistRate;
+        tunnelClip?.tunnelTwistRate ?? ringsClip?.tunnelTwistRate ?? 0;
       const effectiveTunnelReverse =
         Boolean(tunnelClip?.tunnelReverse) !== Boolean(triggerReverseFlipped);
       const tunnelDir = effectiveTunnelReverse ? -1 : 1;
@@ -3018,9 +3043,12 @@ export function createTunnelSystem(
           }
         }
       } else {
+        const autoRingRoundIdx = Math.round(
+          THREE.MathUtils.clamp(effectiveTunnelRoundness, 0, 1) * (ROUNDNESS_LEVELS.length - 1),
+        );
         const targetRingGeo =
           activeRingShape === 'auto'
-            ? tunnelRingGeoPool[activeProfile.roundnessIndex]
+            ? tunnelRingGeoPool[autoRingRoundIdx]
             : ringExtraGeos[activeRingShape];
         if (activeRingShape !== lastAppliedRingShape || rings[0]?.geometry !== targetRingGeo) {
           lastAppliedRingShape = activeRingShape;
@@ -3041,7 +3069,7 @@ export function createTunnelSystem(
         ? tunnelImageCache.resolve(
             activeImageClip?.tunnelImageId,
             customImages,
-            activeImageClip?.tunnelImageRepeatU ?? 8,
+            (activeImageClip?.tunnelImageRepeatU ?? 8) * TUNNEL_UV_SCALE,
             activeImageClip?.tunnelImageRepeatV ?? 2,
             activeImageClip?.tunnelImageMirror ?? true,
           )
@@ -3067,9 +3095,10 @@ export function createTunnelSystem(
           tunnelSolidMat.map = activeTexSet.albedo;
           tunnelSolidMat.emissiveMap = activeTexSet.emissive;
           tunnelSolidMat.bumpMap = activeTexSet.bump;
-          tunnelSolidMat.roughnessMap = activeTexSet.roughness;
-          tunnelSolidMat.metalness = 0.72;
-          tunnelSolidMat.roughness = 0.48;
+          tunnelSolidMat.bumpScale = 0.08;
+          tunnelSolidMat.roughnessMap = null;
+          tunnelSolidMat.metalness = 0.7;
+          tunnelSolidMat.roughness = 0.45;
           tunnelSolidMat.needsUpdate = true;
         }
       }
@@ -3360,10 +3389,12 @@ export function createTunnelSystem(
           wallRotationAngle,
           effectiveTunnelRoundness,
           effectiveTunnelRadius,
+          effectiveTwistRate,
         );
         lastAppliedWallRotation = wallRotationAngle;
         lastAppliedTunnelRoundness = effectiveTunnelRoundness;
         lastAppliedTunnelRadius = effectiveTunnelRadius;
+        lastAppliedTunnelTwist = effectiveTwistRate;
         for (let i = 0; i < TUNNEL_RING_COUNT; i++) {
           const rStep = ringGlobalIndices[i] * TUNNEL_RING_STEP_SPACING;
           if (rStep >= splitStep) {
@@ -3412,6 +3443,7 @@ export function createTunnelSystem(
                 wallRotationAngle,
                 effectiveTunnelRoundness,
                 effectiveTunnelRadius,
+                effectiveTwistRate,
               );
               headSegIndex = desiredHeadSeg;
               tunnelExitUniforms.uWindowStartU.value = headSegIndex / TUNNEL_SEGMENTS;
@@ -3427,6 +3459,7 @@ export function createTunnelSystem(
                 wallRotationAngle,
                 effectiveTunnelRoundness,
                 effectiveTunnelRadius,
+                effectiveTwistRate,
               );
               headSegIndex = desiredHeadSeg;
               tunnelExitUniforms.uWindowStartU.value = headSegIndex / TUNNEL_SEGMENTS;
@@ -3440,8 +3473,7 @@ export function createTunnelSystem(
             }
           }
 
-          const smoothRoll = reducedMotion ? 0 : Math.sin(tunnelRollOffset) * 0.28;
-          evaluateCameraOnTunnel(cameraStep, smoothRoll, _camPos, _targetQuat);
+          evaluateCameraOnTunnel(cameraStep, 0, _camPos, _targetQuat);
           camera.position.copy(_camPos);
           camera.quaternion.copy(_targetQuat);
         } else if (tunnelPhase === 'EXITING_TUBE') {
@@ -3636,14 +3668,9 @@ export function createTunnelSystem(
         (isStarfieldMode && !pendingStarfieldEntry) ||
         tunnelPhase === 'IN_SPACE';
 
-      const baseLinePalette = overlayInSpace ? activePalette : tunnelPalette;
-      resolveProfileColors(
-        baseLinePalette.tunnelHex,
-        baseLinePalette.accentHex,
-        activeProfile,
-        tunnelPrimaryColor,
-        tunnelAccentColor,
-      );
+      const baseLinePalette = tunnelClip || !overlayInSpace ? tunnelPalette : activePalette;
+      tunnelPrimaryColor.setHex(baseLinePalette.tunnelHex);
+      tunnelAccentColor.setHex(baseLinePalette.accentHex);
 
       const isExitingOrGliding =
         tunnelPhase === 'EXITING_TUBE' || tunnelPhase === 'GLIDING_TO_SPACE';
@@ -3683,6 +3710,7 @@ export function createTunnelSystem(
             wallRotationAngle,
             effectiveTunnelRoundness,
             effectiveTunnelRadius,
+            effectiveTwistRate,
           );
           headSegIndex = desiredHeadSeg;
           tunnelExitUniforms.uWindowStartU.value = headSegIndex / TUNNEL_SEGMENTS;
@@ -3698,6 +3726,7 @@ export function createTunnelSystem(
             wallRotationAngle,
             effectiveTunnelRoundness,
             effectiveTunnelRadius,
+            effectiveTwistRate,
           );
           headSegIndex = desiredHeadSeg;
           tunnelExitUniforms.uWindowStartU.value = headSegIndex / TUNNEL_SEGMENTS;
@@ -3731,17 +3760,20 @@ export function createTunnelSystem(
         wantTubeMesh &&
         (Math.abs(wallRotationAngle - lastAppliedWallRotation) > 1e-5 ||
           Math.abs(effectiveTunnelRoundness - lastAppliedTunnelRoundness) > 1e-4 ||
-          Math.abs(effectiveTunnelRadius - lastAppliedTunnelRadius) > 1e-3)
+          Math.abs(effectiveTunnelRadius - lastAppliedTunnelRadius) > 1e-3 ||
+          Math.abs(effectiveTwistRate - lastAppliedTunnelTwist) > 1e-4)
       ) {
         tunnelBuffer.applyWallRotation(
           activeProfile,
           wallRotationAngle,
           effectiveTunnelRoundness,
           effectiveTunnelRadius,
+          effectiveTwistRate,
         );
         lastAppliedWallRotation = wallRotationAngle;
         lastAppliedTunnelRoundness = effectiveTunnelRoundness;
         lastAppliedTunnelRadius = effectiveTunnelRadius;
+        lastAppliedTunnelTwist = effectiveTwistRate;
       }
 
       let targetTunnelOpacity = 0.0;
@@ -3749,16 +3781,13 @@ export function createTunnelSystem(
         if (tunnelPhase === 'GLIDING_TO_SPACE') {
           targetTunnelOpacity = Math.max(0, 1.0 - exitGlideTime / 0.85) * 0.55;
         } else if (overlayInSpace) {
-          targetTunnelOpacity = Math.min(0.88, 0.56 + metrics.midEnergy * 0.25);
+          targetTunnelOpacity = 0.92;
         } else if (tunnelPhase === 'INSIDE_TUNNEL') {
-          targetTunnelOpacity = Math.min(
-            0.95,
-            0.6 + metrics.midEnergy * 0.25 + tunnelDropFlash * 0.28,
-          );
+          targetTunnelOpacity = Math.min(0.96, 0.92 + tunnelDropFlash * 0.04);
         } else if (tunnelPhase === 'EXITING_TUBE') {
-          targetTunnelOpacity = 0.78;
+          targetTunnelOpacity = 0.86;
         } else if (tunnelPhase === 'APPROACHING_PORTAL') {
-          targetTunnelOpacity = Math.pow(diveProgress, 0.75) * 0.78;
+          targetTunnelOpacity = Math.pow(diveProgress, 0.75) * 0.92;
         }
       }
       const tunnelOpacityLambda =
@@ -3885,7 +3914,7 @@ export function createTunnelSystem(
       const resolvedTunnelPrimary = resolvedPrimaryScratch;
       const resolvedTunnelAccent = resolvedAccentScratch;
 
-      tunnelWireMat.opacity = Math.min(1, tunnelFadeOpacity * tunnelIntensity);
+      tunnelWireMat.opacity = Math.min(1, tunnelFadeOpacity * 0.78 * tunnelIntensity);
       tunnelWireMat.color.copy(resolvedTunnelPrimary);
 
       if (wantTubeMesh && useSolidTunnelMat) {
@@ -3898,9 +3927,9 @@ export function createTunnelSystem(
           ? (0.78 + tunnelMetrics.bassEnergy * 0.48 * tunnelReactivity + tunnelDropFlash * 0.65) *
             imgBrightness *
             tunnelIntensity
-          : (0.95 + tunnelMetrics.bassEnergy * 1.15 * tunnelReactivity + tunnelDropFlash * 1.2) *
+          : (1.0 + tunnelMetrics.bassEnergy * 0.9 * tunnelReactivity + tunnelDropFlash * 1.0) *
             tunnelIntensity;
-        tunnelSolidMat.opacity = Math.min(0.98, tunnelFadeOpacity * 1.15 * tunnelIntensity);
+        tunnelSolidMat.opacity = Math.min(0.98, tunnelFadeOpacity * tunnelIntensity);
         tunnelSolidMat.color.copy(resolvedWallBaseScratch);
         if (activeTunnelImageTex && colorMode === 'theme' && !tunnelClip?.tunnelPrimaryColor) {
           tunnelSolidMat.emissive.setHex(0xffffff);
