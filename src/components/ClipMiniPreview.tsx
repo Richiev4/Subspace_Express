@@ -22,6 +22,7 @@ import { createMilkdropSystem } from '../graphics/milkdropSystem';
 import { createImageWarpSystem } from '../graphics/imageWarpSystem';
 import { createNeonArtSystem } from '../graphics/neonArtSystem';
 import { createSpikeBallSystem } from '../graphics/spikeBallSystem';
+import { createRobotDjSystem } from '../graphics/robotDjSystem';
 import { createTunnelTextureSet, type TunnelTextureSet } from '../graphics/proceduralTextures';
 import { createTunnelImageTextureCache } from '../graphics/tunnelSystem';
 import {
@@ -549,6 +550,7 @@ export function ClipMiniPreview({
     clip.effectKey === 'doomMaze' ||
     clip.effectKey === 'cloudFlythrough' ||
     clip.effectKey === 'vectorModels' ||
+    clip.effectKey === 'robotDj' ||
     clip.effectKey === 'spikeBall' ||
     clip.effectKey === 'boingBall' ||
     clip.effectKey === 'copperBars' ||
@@ -1950,6 +1952,7 @@ export function ClipMiniPreview({
     const doomMazePreviewSystem = createDoomMazeSystem(scene, 2);
     const cloudPreviewSystem = createCloudFlythroughSystem(scene);
     const spikeBallPreviewSystem = createSpikeBallSystem(scene);
+    const robotDjPreviewSystem = createRobotDjSystem(scene);
     const retroPreviewSystem = createRetroEffectsSystem(scene);
     const modernPreviewSystem = createModernEffectsSystem(scene);
     const milkdropPreviewSystem = createMilkdropSystem(scene, undefined, { isPreview: true });
@@ -2437,6 +2440,7 @@ export function ClipMiniPreview({
       const isCloud = c.effectKey === 'cloudFlythrough';
       const cityCompanion = isCity ? (c.cityCompanionEffect ?? 'none') : 'none';
       const isSpikeBall = c.effectKey === 'spikeBall';
+      const isRobotDj = c.effectKey === 'robotDj';
       const isRetroEffect =
         c.effectKey === 'boingBall' ||
         c.effectKey === 'copperBars' ||
@@ -2471,6 +2475,7 @@ export function ClipMiniPreview({
       cloudPreviewSystem.group.visible = isCloud || (isCity && Boolean(c.cityCloudSky));
       spikeBallPreviewSystem.group.visible =
         isSpikeBall || (isCity && cityCompanion === 'spikeBall');
+      robotDjPreviewSystem.group.visible = isRobotDj;
       retroPreviewSystem.root.visible =
         isRetroEffect ||
         (isCity && (cityCompanion === 'boingBall' || cityCompanion === 'glenzVectors'));
@@ -2789,6 +2794,34 @@ export function ClipMiniPreview({
           intensity,
           reactivity,
           previewDistance: 9.5 * (c.spikeBallDistance ?? 1.0),
+        });
+      } else if (isRobotDj) {
+        camera.position.set(0, 0, 0);
+        camera.lookAt(0, 0, -10);
+        camLight.position.set(2.5, 4, 4);
+        camLight.color.setHex(0xffffff);
+        robotDjPreviewSystem.update({
+          enabled: true,
+          camera,
+          delta: dt,
+          elapsed,
+          metrics,
+          frequencyData: hasLiveAudio && engine ? engine.getFrequencyData() : undefined,
+          beatPulse: previewBeatPulse3d,
+          reducedMotion: false,
+          palette: pal,
+          actionMode: c.robotDjAction,
+          finish: c.robotDjFinish,
+          cameraMode: c.robotDjCameraMode,
+          orbitSpeed: c.robotDjOrbitSpeed,
+          scale: c.robotDjScale,
+          distance: c.robotDjDistance,
+          posX: c.robotDjPosX,
+          posY: c.robotDjPosY,
+          showStage: c.robotDjShowStage,
+          intensity,
+          reactivity,
+          previewDistance: 4.1 * (c.robotDjDistance ?? 1.0),
         });
       } else if (isCity) {
         const cityPreviewResult = cityPreviewSystem.update({
@@ -3487,6 +3520,7 @@ export function ClipMiniPreview({
       doomMazePreviewSystem.dispose();
       cloudPreviewSystem.dispose();
       spikeBallPreviewSystem.dispose();
+      robotDjPreviewSystem.dispose();
       retroPreviewSystem.dispose();
       modernPreviewSystem.dispose();
       milkdropPreviewSystem.dispose();

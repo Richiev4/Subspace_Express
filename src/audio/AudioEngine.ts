@@ -24,7 +24,7 @@ const WAVEFORM_ENVELOPE_BUCKETS = 8192;
  * Downsamples an AudioBuffer across all channels into normalized [0..1] peak buckets
  * for crisp timeline waveform rendering.
  */
-function extractWaveformPeaks(buffer: AudioBuffer, bucketCount: number): number[] {
+export function extractWaveformPeaks(buffer: AudioBuffer, bucketCount: number): number[] {
   const safeBuckets = Math.max(16, bucketCount);
   const totalSamples = buffer.length;
   const channelCount = buffer.numberOfChannels;
@@ -159,7 +159,7 @@ function extractWaveformEnvelope(
  * Estimates tempo (BPM) and beat grid positions as [0..100) track percentages
  * from an AudioBuffer using low-frequency onset energy and autocorrelation.
  */
-function extractBeatMarkers(buffer: AudioBuffer): {
+export function extractBeatMarkers(buffer: AudioBuffer): {
   beatMarkers: number[];
   bpm: number | undefined;
 } {
@@ -672,6 +672,9 @@ export class AudioEngine {
   private mutedTrackIds: string[] = [];
   private beatMarkers: number[] = [];
   private detectedBpm: number | undefined = undefined;
+  private externalFeedActive = false;
+  private externalFeedBpm: number | null = null;
+  private externalFeedBeatProvider: (() => { pulse: number; position: number }) | null = null;
 
   private readonly metrics: AudioMetrics = {
     bassEnergy: 0,
@@ -761,6 +764,16 @@ export class AudioEngine {
     return { audioContext: ctx, analyserNode: this.analyserNode };
   }
 
+  public setExternalFeed(
+    active: boolean,
+    bpm: number | null = null,
+    beatProvider: (() => { pulse: number; position: number }) | null = null,
+  ): void {
+    this.externalFeedActive = active;
+    this.externalFeedBpm = bpm;
+    this.externalFeedBeatProvider = beatProvider;
+  }
+
   public setVolume(value: number): void {
     const clamped = Math.max(0, Math.min(1, value));
     this.volume = clamped;
@@ -813,6 +826,9 @@ export class AudioEngine {
    * Returns a [0..1] rhythmic envelope peaking on each detected beat and decaying cleanly between beats.
    */
   public getBeatPulse(): number {
+    if (this.externalFeedActive && this.externalFeedBeatProvider) {
+      return this.externalFeedBeatProvider().pulse;
+    }
     if (!this.playing) return 0;
 
     let currentSec = 0;
@@ -864,6 +880,9 @@ export class AudioEngine {
    * to analyzed track beat markers (or detected BPM fallback) for phrase-locked visual turns.
    */
   public getBeatPosition(): number {
+    if (this.externalFeedActive && this.externalFeedBeatProvider) {
+      return this.externalFeedBeatProvider().position;
+    }
     let currentSec = 0;
     let durationSec = 0;
     if (this.sourceType === 'user' && this.audioElement) {
@@ -911,11 +930,14 @@ export class AudioEngine {
   }
 
   public getDetectedBpm(): number {
+    if (this.externalFeedActive && this.externalFeedBpm) {
+      return this.externalFeedBpm;
+    }
     return this.detectedBpm || 128;
   }
 
   public getIsPlaying(): boolean {
-    return this.playing;
+    return this.playing || this.externalFeedActive;
   }
 
   public getSourceType(): AudioSourceType {
@@ -1220,7 +1242,7 @@ export class AudioEngine {
    * Samples FFT bins and updates energy metrics + visual state machine once per animation frame.
    */
   public analyzeFrame(): AudioMetrics {
-    if (!this.analyserNode || !this.playing) {
+    if (!this.analyserNode || (!this.playing && !this.externalFeedActive)) {
       this.metrics.bassEnergy *= 0.92;
       this.metrics.midEnergy *= 0.92;
       this.metrics.highEnergy *= 0.92;
@@ -1323,7 +1345,7 @@ export class AudioEngine {
   }
 
   private detectVisualState(): void {
-    if (this.visualCueMode === 'timeline' && this.evaluateTimelineCueState()) {
+    if (!this.externalFeedActive && this.visualCueMode === 'timeline' && this.evaluateTimelineCueState()) {
       return;
     }
 

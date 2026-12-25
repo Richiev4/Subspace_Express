@@ -1,4 +1,4 @@
-import { Compass, Cpu, Eye, EyeOff, Layers, Maximize2, Minimize2, X } from 'lucide-react';
+import { Compass, Cpu, Disc3, Eye, EyeOff, Layers, Maximize2, Minimize2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './audio/AudioEngine';
 import { buildAutoTimelineFromStructure } from './audio/audioStructureAnalyzer';
@@ -8,6 +8,7 @@ import { DragDropOverlay } from './components/DragDropOverlay';
 import { MazeDemoModal } from './components/MazeDemoModal';
 import { SubspaceCanvas } from './components/SubspaceCanvas';
 import { VectorBuilderModal } from './components/VectorBuilderModal';
+import { VirtualDjOverlay } from './components/VirtualDjOverlay';
 import { WelcomeOverlay } from './components/WelcomeOverlay';
 import {
   resolveExportSize,
@@ -199,6 +200,7 @@ export default function App() {
   const [audioMarkers, setAudioMarkers] = useState<AudioCueMarker[]>([]);
   const [markerModalOpen, setMarkerModalOpen] = useState<boolean>(false);
   const [mazeDemoOpen, setMazeDemoOpen] = useState<boolean>(false);
+  const [virtualDjOpen, setVirtualDjOpen] = useState<boolean>(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(true);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
   const [autoConfigModalOpen, setAutoConfigModalOpen] = useState<boolean>(false);
@@ -2197,7 +2199,8 @@ export default function App() {
               (!dockCollapsed && editingClip) ||
               vectorBuilderOpen ||
               markerModalOpen ||
-              mazeDemoOpen),
+              mazeDemoOpen ||
+              virtualDjOpen),
         )}
         spectrumCanvasRef={spectrumCanvasRef}
         canvasRef={visualizerCanvasRef}
@@ -2232,6 +2235,25 @@ export default function App() {
               <Compass className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
               <span className="sm:hidden">Maze</span>
               <span className="hidden sm:inline">3D Maze</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowWelcome(false);
+                setVirtualDjOpen(true);
+              }}
+              aria-pressed={virtualDjOpen}
+              title="Open 3D Robot DJ Stage (orbit 360° around the robot playing vinyl decks)"
+              className={`hud-pill-surface px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+                virtualDjOpen
+                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                  : 'hover:bg-slate-800/90 text-slate-200 hover:text-white'
+              }`}
+            >
+              <Disc3 className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+              <span className="sm:hidden">DJ</span>
+              <span className="hidden sm:inline">Robot DJ</span>
             </button>
           </div>
 
@@ -2901,6 +2923,19 @@ export default function App() {
         onToggleFullscreen={() => {
           void handleToggleFullscreen();
         }}
+      />
+
+      {/* 3D Robot DJ Stage */}
+      <VirtualDjOverlay
+        isOpen={virtualDjOpen}
+        audioEngine={audioEngine}
+        gpuProfile={gpuProfile}
+        trackTitle={track.title}
+        isAudioPlaying={track.isPlaying}
+        hasAudioLoaded={track.sourceType !== null}
+        onTogglePlayAudio={handleTogglePlay}
+        onPlayDemoTrack={handlePlayDemo}
+        onClose={() => setVirtualDjOpen(false)}
       />
 
       {/* Floating Re-enable HUD / Exit Immersive Fullscreen Button when hidden */}

@@ -14,6 +14,7 @@ import {
   type TeslaArcLayout,
 } from '../types/visualizer';
 import type { CityPathGuide } from './cityFlythroughSystem';
+import type { RobotDjStageGuide } from './robotDjSystem';
 
 const _camFwd = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
@@ -25,6 +26,13 @@ const _cityUp = new THREE.Vector3();
 const _cityBasis = new THREE.Matrix4();
 const _spirePoints = Array.from({ length: 16 }, () => new THREE.Vector3());
 const _localEnd = new THREE.Vector3();
+const _djLeftSpk = new THREE.Vector3();
+const _djRightSpk = new THREE.Vector3();
+const _djLeftHand = new THREE.Vector3();
+const _djRightHand = new THREE.Vector3();
+const _djHead = new THREE.Vector3();
+const _djLeftDeck = new THREE.Vector3();
+const _djRightDeck = new THREE.Vector3();
 const _primaryCol = new THREE.Color();
 const _accentCol = new THREE.Color();
 const _tmpCol = new THREE.Color();
@@ -187,6 +195,7 @@ export interface ModernEffectsUpdateParams {
   palette: PaletteConfig;
   previewDistance?: number;
   cityGuide?: CityPathGuide;
+  robotDjGuide?: RobotDjStageGuide;
   laserBeams: LaserBeamsParams;
   fractalCore: FractalCoreParams;
   particleSwarm: ParticleSwarmParams;
@@ -527,6 +536,7 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
       particleSwarm,
       teslaArcs,
       cityGuide,
+      robotDjGuide,
     } = params;
 
     const placeOnCityCorridor = (
@@ -579,15 +589,23 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
       const posX = laserBeams.posX ?? 0;
       const posY = laserBeams.posY ?? 0;
 
-      if (!placeOnCityCorridor(laserGroup, 22 * distance, posX, posY)) {
-        placeInFrontOfCamera(
-          laserGroup,
-          camera,
-          24 * distance,
-          previewDistance !== undefined ? previewDistance * 1.4 * distance : undefined,
-          posX,
-          posY,
-        );
+      const onRobotDjStage = Boolean(robotDjGuide?.active);
+      if (onRobotDjStage && robotDjGuide) {
+        laserGroup.position.copy(robotDjGuide.stagePosition);
+        laserGroup.quaternion.copy(robotDjGuide.stageQuaternion);
+        laserGroup.scale.setScalar(robotDjGuide.stageScale);
+      } else {
+        laserGroup.scale.setScalar(1);
+        if (!placeOnCityCorridor(laserGroup, 22 * distance, posX, posY)) {
+          placeInFrontOfCamera(
+            laserGroup,
+            camera,
+            24 * distance,
+            previewDistance !== undefined ? previewDistance * 1.4 * distance : undefined,
+            posX,
+            posY,
+          );
+        }
       }
 
       _primaryCol.set(laserBeams.primaryColor ?? palette.tunnelHex);
@@ -595,12 +613,13 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
 
       const t = (reducedMotion ? 0.3 : elapsed) * speed;
       const ro = laserBeams.renderOrder ?? 58;
-      const dt = laserBeams.depthTest ?? true;
+      const dt = onRobotDjStage ? true : (laserBeams.depthTest ?? true);
       const gridSpreadX = (previewDistance !== undefined ? 6.2 : 8.5) * nupSpread;
       const gridSpreadY = (previewDistance !== undefined ? 4.2 : 5.4) * nupSpread;
+      const effectiveNupCount = onRobotDjStage ? 1 : nupCount;
 
       for (let rIdx = 0; rIdx < MAX_NUP_INSTANCES; rIdx++) {
-        if (rIdx >= nupCount) {
+        if (rIdx >= effectiveNupCount) {
           const unusedRig = laserRigs[rIdx];
           if (unusedRig) unusedRig.holder.visible = false;
           continue;
@@ -615,9 +634,14 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
         const laserMetrics = laserBeams.metrics ?? metrics;
         const slotBand = activeBands[rIdx];
         const bandEnergy = getBandEnergy(laserMetrics, slotBand);
-        const slot = computeNupSlotOffset(rIdx, nupCount, gridSpreadX, gridSpreadY);
-        rig.holder.position.set(slot.x, slot.y, 0);
-        rig.holder.scale.setScalar(nupCount === 1 ? 1.0 : slot.scaleFactor);
+        if (onRobotDjStage) {
+          rig.holder.position.set(posX * 0.8, posY * 0.6, 0);
+          rig.holder.scale.setScalar(1);
+        } else {
+          const slot = computeNupSlotOffset(rIdx, nupCount, gridSpreadX, gridSpreadY);
+          rig.holder.position.set(slot.x, slot.y, 0);
+          rig.holder.scale.setScalar(nupCount === 1 ? 1.0 : slot.scaleFactor);
+        }
 
         const audioSweep =
           (slotBand === 'all' ? laserMetrics.midEnergy : bandEnergy) * 0.55 * reactivity;
@@ -640,108 +664,181 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
           const waveA = Math.sin(t * 2.2 + i * 0.45 + rigPhase);
           const waveB = Math.cos(t * 1.6 + i * 0.35 - rigPhase * 0.7);
 
-          if (direction === 'up' || direction === 'down') {
-            const sign = direction === 'up' ? 1 : -1;
-            const baseRotX = direction === 'up' ? -Math.PI * 0.42 : Math.PI * 0.42;
-            const originY = direction === 'up' ? -7.5 : 7.5;
-            if (layout === 'crown') {
-              beam.mesh.position.set(0, originY * 0.6, -2);
-            } else if (layout === 'tunnel') {
-              const rad = 4.5 * spread;
-              beam.mesh.position.set(Math.cos(angle) * rad, originY + Math.sin(angle) * 1.8, -4);
-            } else if (layout === 'cross') {
-              const side = i % 2 === 0 ? -1 : 1;
-              beam.mesh.position.set(side * 6.0 * spread, originY + norm * 3.0, -2);
-            } else {
-              beam.mesh.position.set(norm * 12.0 * spread, originY, -2);
-            }
-            const splayZ =
-              layout === 'cross'
-                ? (i % 2 === 0 ? -1 : 1) * (0.38 * spread + waveB * 0.16)
-                : -sign * norm * 0.65 * spread + waveB * 0.16;
-            beam.mesh.rotation.set(
-              baseRotX + waveA * 0.22 + sign * audioSweep * 0.25,
-              waveB * 0.2,
-              splayZ,
-            );
-          } else if (direction === 'left' || direction === 'right') {
-            const sign = direction === 'right' ? 1 : -1;
-            const baseRotY = direction === 'right' ? Math.PI * 0.42 : -Math.PI * 0.42;
-            const originX = direction === 'right' ? -10.5 : 10.5;
-            if (layout === 'crown') {
-              beam.mesh.position.set(originX * 0.6, 0, -2);
-            } else if (layout === 'tunnel') {
-              const rad = 4.5 * spread;
-              beam.mesh.position.set(originX + Math.cos(angle) * 1.8, Math.sin(angle) * rad, -4);
-            } else if (layout === 'cross') {
-              const side = i % 2 === 0 ? -1 : 1;
-              beam.mesh.position.set(originX + norm * 3.0, side * 5.0 * spread, -2);
-            } else {
-              beam.mesh.position.set(originX, norm * 8.5 * spread, -2);
-            }
-            const splayX =
-              layout === 'cross'
-                ? (i % 2 === 0 ? 1 : -1) * (0.35 * spread + waveA * 0.16)
-                : -norm * 0.55 * spread + waveA * 0.18;
-            beam.mesh.rotation.set(
-              splayX,
-              baseRotY + waveB * 0.22 + sign * audioSweep * 0.25,
-              0,
-            );
-          } else {
-            // 'outwards' (towards camera / viewer) or 'inwards' (into tunnel depth)
-            const inSign = direction === 'inwards' ? -1 : 1;
-            const baseYaw = direction === 'inwards' ? Math.PI : 0;
-            const zAnchor = direction === 'inwards' ? 8 : -4;
+          if (onRobotDjStage) {
+            // Stage-mounted volumetric concert lasers interacting physically with the Robot DJ rig
+            const showSpk = robotDjGuide?.showStage !== false;
+            const spkX = showSpk ? 1.46 : 1.05;
+            const spkY = showSpk ? 1.58 : 1.05;
 
             if (layout === 'crown') {
-              beam.mesh.position.set(0, 0, zAnchor);
-              const tilt = 0.25 + 0.18 * Math.sin(t * 2.2 + i * 0.5 + rigPhase) + audioSweep * 0.3;
-              beam.mesh.rotation.set(
-                inSign * Math.sin(angle + t * 0.8 + rigPhase) * tilt * spread,
-                baseYaw + inSign * Math.cos(angle + t * 0.8 + rigPhase) * tilt * spread,
-                angle,
-              );
+              // Overhead truss halo directly above the Robot DJ fanning down & around the booth
+              const haloR = 0.55 * spread;
+              const aRot = angle + t * 0.55;
+              beam.mesh.position.set(Math.cos(aRot) * haloR, 2.38, -0.05 + Math.sin(aRot) * haloR);
+              const conePitch =
+                direction === 'up'
+                  ? -Math.PI * 0.35 + waveA * 0.22
+                  : Math.PI * 0.26 + waveA * 0.2 + audioSweep * 0.24;
+              beam.mesh.rotation.set(conePitch, aRot + Math.PI * 0.5, waveB * 0.15);
             } else if (layout === 'tunnel') {
-              const rad = 5.4 * spread;
-              beam.mesh.position.set(
-                Math.cos(angle) * rad,
-                Math.sin(angle) * rad,
-                direction === 'inwards' ? 8 : -6,
-              );
-              const converge = direction === 'inwards' ? 0.22 * spread : 0;
+              // Dais perimeter ring firing vertical/conical laser cage straight up around the Robot DJ
+              const daisR = (showSpk ? 2.02 : 1.55) * Math.min(1.35, Math.max(0.65, spread));
+              const aRot = angle + t * 0.35;
+              beam.mesh.position.set(Math.cos(aRot) * daisR, 0.05, Math.sin(aRot) * daisR);
+              const leanIn = direction === 'inwards' ? 0.22 : -0.14;
               beam.mesh.rotation.set(
-                inSign * (-Math.sin(angle) * (0.18 * Math.sin(t * 2 + i + rigPhase) + converge)),
-                baseYaw +
-                  inSign * (Math.cos(angle) * (0.18 * Math.sin(t * 2 + i + rigPhase) - converge)),
-                angle + t * 0.4,
+                -Math.PI * 0.5 + leanIn + waveA * 0.16 + audioSweep * 0.18,
+                aRot,
+                Math.sin(aRot) * 0.15,
               );
             } else if (layout === 'cross') {
+              // Flanking speaker tops firing crisscrossing laser beams directly across the Robot DJ & decks
               const side = i % 2 === 0 ? -1 : 1;
-              beam.mesh.position.set(side * 6.5 * spread, norm * 5.0, zAnchor);
+              const slotT = ((Math.floor(i / 2) / Math.max(1, Math.ceil(count / 2) - 1)) - 0.5);
+              beam.mesh.position.set(side * spkX, spkY + slotT * 0.14, 0.16);
+              const pitchBias = direction === 'down' ? 0.32 : direction === 'up' ? -0.52 : -0.22;
               beam.mesh.rotation.set(
-                inSign * Math.sin(t * 1.9 + i * 0.4 + rigPhase) * 0.28,
-                baseYaw - inSign * side * (0.32 + Math.cos(t * 1.5 + i * 0.3 + rigPhase) * 0.18),
+                pitchBias + waveA * 0.32 + slotT * 0.38 * spread,
+                -side * (0.72 + waveB * 0.34 + audioSweep * 0.25),
                 0,
               );
             } else {
-              // Club Fan from horizon
-              beam.mesh.position.set(norm * 10.0 * spread, -4.2, zAnchor);
+              // 'fan': Booth back rail + speaker tops sweeping upward & outward past the Robot DJ's silhouette
+              const onSpeaker = showSpk && (i === 0 || i === count - 1);
+              if (onSpeaker) {
+                const side = i === 0 ? -1 : 1;
+                beam.mesh.position.set(side * spkX, spkY, 0.16);
+              } else {
+                beam.mesh.position.set(norm * 1.95 * Math.min(1.4, spread), 0.96, 0.02);
+              }
+              const yawDir =
+                direction === 'inwards'
+                  ? Math.PI
+                  : direction === 'left'
+                    ? -Math.PI * 0.45
+                    : direction === 'right'
+                      ? Math.PI * 0.45
+                      : 0;
+              const pitchBase =
+                direction === 'down'
+                  ? 0.28
+                  : direction === 'up'
+                    ? -Math.PI * 0.44
+                    : -0.34;
               beam.mesh.rotation.set(
-                inSign *
-                  (0.22 +
-                    Math.sin(t * 2.4 + Math.abs(norm) * 4 + rigPhase) * 0.24 +
-                    audioSweep * 0.25),
-                baseYaw +
-                  inSign *
-                    (-norm * 0.65 * spread + Math.cos(t * 1.6 + i * 0.3 + rigPhase) * 0.14),
+                pitchBase + Math.sin(t * 2.4 + Math.abs(norm) * 4.2) * 0.28 - audioSweep * 0.22,
+                yawDir - norm * 1.05 * spread + waveB * 0.22,
                 0,
               );
             }
+
+            const pulseWidth = 0.24 + pulseWidthEnergy * 0.34 * reactivity;
+            beam.mesh.scale.set(pulseWidth, pulseWidth, 0.58);
+          } else {
+            if (direction === 'up' || direction === 'down') {
+              const sign = direction === 'up' ? 1 : -1;
+              const baseRotX = direction === 'up' ? -Math.PI * 0.42 : Math.PI * 0.42;
+              const originY = direction === 'up' ? -7.5 : 7.5;
+              if (layout === 'crown') {
+                beam.mesh.position.set(0, originY * 0.6, -2);
+              } else if (layout === 'tunnel') {
+                const rad = 4.5 * spread;
+                beam.mesh.position.set(Math.cos(angle) * rad, originY + Math.sin(angle) * 1.8, -4);
+              } else if (layout === 'cross') {
+                const side = i % 2 === 0 ? -1 : 1;
+                beam.mesh.position.set(side * 6.0 * spread, originY + norm * 3.0, -2);
+              } else {
+                beam.mesh.position.set(norm * 12.0 * spread, originY, -2);
+              }
+              const splayZ =
+                layout === 'cross'
+                  ? (i % 2 === 0 ? -1 : 1) * (0.38 * spread + waveB * 0.16)
+                  : -sign * norm * 0.65 * spread + waveB * 0.16;
+              beam.mesh.rotation.set(
+                baseRotX + waveA * 0.22 + sign * audioSweep * 0.25,
+                waveB * 0.2,
+                splayZ,
+              );
+            } else if (direction === 'left' || direction === 'right') {
+              const sign = direction === 'right' ? 1 : -1;
+              const baseRotY = direction === 'right' ? Math.PI * 0.42 : -Math.PI * 0.42;
+              const originX = direction === 'right' ? -10.5 : 10.5;
+              if (layout === 'crown') {
+                beam.mesh.position.set(originX * 0.6, 0, -2);
+              } else if (layout === 'tunnel') {
+                const rad = 4.5 * spread;
+                beam.mesh.position.set(originX + Math.cos(angle) * 1.8, Math.sin(angle) * rad, -4);
+              } else if (layout === 'cross') {
+                const side = i % 2 === 0 ? -1 : 1;
+                beam.mesh.position.set(originX + norm * 3.0, side * 5.0 * spread, -2);
+              } else {
+                beam.mesh.position.set(originX, norm * 8.5 * spread, -2);
+              }
+              const splayX =
+                layout === 'cross'
+                  ? (i % 2 === 0 ? 1 : -1) * (0.35 * spread + waveA * 0.16)
+                  : -norm * 0.55 * spread + waveA * 0.18;
+              beam.mesh.rotation.set(
+                splayX,
+                baseRotY + waveB * 0.22 + sign * audioSweep * 0.25,
+                0,
+              );
+            } else {
+              // 'outwards' (towards camera / viewer) or 'inwards' (into tunnel depth)
+              const inSign = direction === 'inwards' ? -1 : 1;
+              const baseYaw = direction === 'inwards' ? Math.PI : 0;
+              const zAnchor = direction === 'inwards' ? 8 : -4;
+
+              if (layout === 'crown') {
+                beam.mesh.position.set(0, 0, zAnchor);
+                const tilt = 0.25 + 0.18 * Math.sin(t * 2.2 + i * 0.5 + rigPhase) + audioSweep * 0.3;
+                beam.mesh.rotation.set(
+                  inSign * Math.sin(angle + t * 0.8 + rigPhase) * tilt * spread,
+                  baseYaw + inSign * Math.cos(angle + t * 0.8 + rigPhase) * tilt * spread,
+                  angle,
+                );
+              } else if (layout === 'tunnel') {
+                const rad = 5.4 * spread;
+                beam.mesh.position.set(
+                  Math.cos(angle) * rad,
+                  Math.sin(angle) * rad,
+                  direction === 'inwards' ? 8 : -6,
+                );
+                const converge = direction === 'inwards' ? 0.22 * spread : 0;
+                beam.mesh.rotation.set(
+                  inSign * (-Math.sin(angle) * (0.18 * Math.sin(t * 2 + i + rigPhase) + converge)),
+                  baseYaw +
+                    inSign * (Math.cos(angle) * (0.18 * Math.sin(t * 2 + i + rigPhase) - converge)),
+                  angle + t * 0.4,
+                );
+              } else if (layout === 'cross') {
+                const side = i % 2 === 0 ? -1 : 1;
+                beam.mesh.position.set(side * 6.5 * spread, norm * 5.0, zAnchor);
+                beam.mesh.rotation.set(
+                  inSign * Math.sin(t * 1.9 + i * 0.4 + rigPhase) * 0.28,
+                  baseYaw - inSign * side * (0.32 + Math.cos(t * 1.5 + i * 0.3 + rigPhase) * 0.18),
+                  0,
+                );
+              } else {
+                // Club Fan from horizon
+                beam.mesh.position.set(norm * 10.0 * spread, -4.2, zAnchor);
+                beam.mesh.rotation.set(
+                  inSign *
+                    (0.22 +
+                      Math.sin(t * 2.4 + Math.abs(norm) * 4 + rigPhase) * 0.24 +
+                      audioSweep * 0.25),
+                  baseYaw +
+                    inSign *
+                      (-norm * 0.65 * spread + Math.cos(t * 1.6 + i * 0.3 + rigPhase) * 0.14),
+                  0,
+                );
+              }
+            }
+
+            const pulseWidth = 0.75 + pulseWidthEnergy * 1.25 * reactivity;
+            beam.mesh.scale.set(pulseWidth, pulseWidth, 1);
           }
 
-          const pulseWidth = 0.75 + pulseWidthEnergy * 1.25 * reactivity;
-          beam.mesh.scale.set(pulseWidth, pulseWidth, 1);
           _tmpCol.copy(i % 2 === 0 ? _primaryCol : _accentCol);
           beam.mat.color.copy(_tmpCol);
           beam.mat.opacity = Math.min(
@@ -866,8 +963,16 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
       const spread = particleSwarm.spread ?? 1.0;
       const size = particleSwarm.size ?? 1.0;
 
-      if (!placeOnCityCorridor(swarmGroup, 16)) {
-        placeInFrontOfCamera(swarmGroup, camera, 15, previewDistance);
+      const swarmOnDj = Boolean(robotDjGuide?.active);
+      if (swarmOnDj && robotDjGuide) {
+        swarmGroup.position.copy(robotDjGuide.boothCenterWorld);
+        swarmGroup.quaternion.copy(robotDjGuide.stageQuaternion);
+        swarmGroup.scale.setScalar(robotDjGuide.stageScale * 0.36);
+      } else {
+        swarmGroup.scale.setScalar(1);
+        if (!placeOnCityCorridor(swarmGroup, 16)) {
+          placeInFrontOfCamera(swarmGroup, camera, 15, previewDistance);
+        }
       }
 
       _primaryCol.set(particleSwarm.primaryColor ?? palette.tunnelHex);
@@ -983,9 +1088,10 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
       swarmPosAttr.needsUpdate = true;
       swarmColAttr.needsUpdate = true;
 
-      swarmMat.size = (0.18 + swarmMetrics.highEnergy * 0.16 * reactivity) * size;
+      swarmMat.size =
+        (0.18 + swarmMetrics.highEnergy * 0.16 * reactivity) * size * (swarmOnDj ? 0.55 : 1);
       swarmMat.opacity = Math.min(1, (0.72 + swarmMetrics.midEnergy * 0.25 * reactivity) * intensity);
-      swarmMat.depthTest = particleSwarm.depthTest ?? true;
+      swarmMat.depthTest = swarmOnDj ? true : (particleSwarm.depthTest ?? true);
       swarmPoints.renderOrder = particleSwarm.renderOrder ?? 61;
     } else {
       swarmGroup.visible = false;
@@ -1003,14 +1109,38 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
       const jitter = teslaArcs.jitter ?? 1.0;
       const speed = teslaArcs.speed ?? 1.0;
 
-      const onCity = placeOnCityCorridor(teslaGroup, 16);
-      if (!onCity) {
-        placeInFrontOfCamera(teslaGroup, camera, 13.5, previewDistance);
+      const teslaOnDj = Boolean(robotDjGuide?.active);
+      let onCity = false;
+      if (teslaOnDj && robotDjGuide) {
+        teslaGroup.position.copy(robotDjGuide.stagePosition);
+        teslaGroup.quaternion.copy(robotDjGuide.stageQuaternion);
+        teslaGroup.scale.setScalar(robotDjGuide.stageScale);
+        teslaGroup.updateMatrixWorld(true);
+        _djLeftSpk.copy(robotDjGuide.leftSpeakerTopWorld);
+        teslaGroup.worldToLocal(_djLeftSpk);
+        _djRightSpk.copy(robotDjGuide.rightSpeakerTopWorld);
+        teslaGroup.worldToLocal(_djRightSpk);
+        _djLeftHand.copy(robotDjGuide.leftHandWorld);
+        teslaGroup.worldToLocal(_djLeftHand);
+        _djRightHand.copy(robotDjGuide.rightHandWorld);
+        teslaGroup.worldToLocal(_djRightHand);
+        _djHead.copy(robotDjGuide.headWorld);
+        teslaGroup.worldToLocal(_djHead);
+        _djLeftDeck.copy(robotDjGuide.leftDeckWorld);
+        teslaGroup.worldToLocal(_djLeftDeck);
+        _djRightDeck.copy(robotDjGuide.rightDeckWorld);
+        teslaGroup.worldToLocal(_djRightDeck);
       } else {
-        teslaGroup.updateMatrixWorld();
+        teslaGroup.scale.setScalar(1);
+        onCity = placeOnCityCorridor(teslaGroup, 16);
+        if (!onCity) {
+          placeInFrontOfCamera(teslaGroup, camera, 13.5, previewDistance);
+        } else {
+          teslaGroup.updateMatrixWorld();
+        }
       }
       const spireCount =
-        onCity && cityGuide
+        !teslaOnDj && onCity && cityGuide
           ? cityGuide.sampleNearbySpires(18, Math.min(count, _spirePoints.length), _spirePoints)
           : 0;
 
@@ -1022,7 +1152,10 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
 
       const teslaMetrics = teslaArcs.metrics ?? metrics;
       const t = (reducedMotion ? 0.5 : elapsed) * speed * 14.0;
-      const snapAmp = (0.35 + (teslaMetrics.highEnergy * 0.85 + teslaMetrics.bassEnergy * 0.55) * reactivity) * jitter;
+      const snapAmp =
+        (0.35 + (teslaMetrics.highEnergy * 0.85 + teslaMetrics.bassEnergy * 0.55) * reactivity) *
+        jitter *
+        (teslaOnDj ? 0.24 : 1);
 
       let ptr = 0;
       for (let a = 0; a < count; a++) {
@@ -1032,7 +1165,60 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
         let sx = 0, sy = 0, sz = 0;
         let ex = 0, ey = 0, ez = 0;
 
-        if (spireCount > 0) {
+        if (teslaOnDj) {
+          if (layout === 'cage') {
+            const r = 2.02;
+            sx = Math.cos(baseAng) * r;
+            sy = 0.08;
+            sz = Math.sin(baseAng) * r;
+            ex = Math.cos(nextAng) * (r * 0.72);
+            ey = 2.15;
+            ez = Math.sin(nextAng) * (r * 0.72);
+          } else if (layout === 'storm') {
+            const target =
+              a % 3 === 0 ? _djHead : a % 3 === 1 ? _djLeftSpk : _djRightSpk;
+            sx = target.x + Math.sin(baseAng * 2.1) * 0.9;
+            sy = 3.1;
+            sz = target.z + Math.cos(baseAng * 1.7) * 0.9;
+            ex = target.x;
+            ey = target.y;
+            ez = target.z;
+          } else if (layout === 'beam') {
+            const slot = a % 3;
+            if (slot === 0) {
+              sx = _djLeftSpk.x; sy = _djLeftSpk.y; sz = _djLeftSpk.z;
+              ex = _djLeftHand.x; ey = _djLeftHand.y; ez = _djLeftHand.z;
+            } else if (slot === 1) {
+              sx = _djLeftHand.x; sy = _djLeftHand.y; sz = _djLeftHand.z;
+              ex = _djRightHand.x; ey = _djRightHand.y; ez = _djRightHand.z;
+            } else {
+              sx = _djRightHand.x; sy = _djRightHand.y; sz = _djRightHand.z;
+              ex = _djRightSpk.x; ey = _djRightSpk.y; ez = _djRightSpk.z;
+            }
+          } else {
+            // 'radial': Live high-voltage arcs snapping between speakers, robot hands, vinyl decks, and headphones
+            const slot = a % 6;
+            if (slot === 0) {
+              sx = _djLeftSpk.x; sy = _djLeftSpk.y; sz = _djLeftSpk.z;
+              ex = _djLeftHand.x; ey = _djLeftHand.y; ez = _djLeftHand.z;
+            } else if (slot === 1) {
+              sx = _djRightSpk.x; sy = _djRightSpk.y; sz = _djRightSpk.z;
+              ex = _djRightHand.x; ey = _djRightHand.y; ez = _djRightHand.z;
+            } else if (slot === 2) {
+              sx = _djLeftHand.x; sy = _djLeftHand.y; sz = _djLeftHand.z;
+              ex = _djLeftDeck.x; ey = _djLeftDeck.y; ez = _djLeftDeck.z;
+            } else if (slot === 3) {
+              sx = _djRightHand.x; sy = _djRightHand.y; sz = _djRightHand.z;
+              ex = _djRightDeck.x; ey = _djRightDeck.y; ez = _djRightDeck.z;
+            } else if (slot === 4) {
+              sx = _djLeftSpk.x; sy = _djLeftSpk.y; sz = _djLeftSpk.z;
+              ex = _djHead.x; ey = _djHead.y + 0.12; ez = _djHead.z;
+            } else {
+              sx = _djRightSpk.x; sy = _djRightSpk.y; sz = _djRightSpk.z;
+              ex = _djHead.x; ey = _djHead.y + 0.12; ez = _djHead.z;
+            }
+          }
+        } else if (spireCount > 0) {
           // Snap lightning arcs directly from the flying core out to passing skyscraper spires
           sx = Math.cos(baseAng) * 0.8;
           sy = Math.sin(baseAng) * 0.8;
@@ -1121,7 +1307,7 @@ export function createModernEffectsSystem(scene: THREE.Scene): ModernEffectsSyst
         1,
         (0.65 + (teslaMetrics.highEnergy * 0.4 + teslaMetrics.bassEnergy * 0.25) * reactivity) * intensity,
       );
-      teslaMat.depthTest = teslaArcs.depthTest ?? true;
+      teslaMat.depthTest = teslaOnDj ? true : (teslaArcs.depthTest ?? true);
       teslaLines.renderOrder = teslaArcs.renderOrder ?? 68;
     } else {
       teslaGroup.visible = false;

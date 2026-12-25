@@ -18,6 +18,9 @@ import {
   PARTICLE_SWARM_STYLE_OPTIONS,
   PLASMA_STYLE_OPTIONS,
   RING_SHAPE_OPTIONS,
+  ROBOT_DJ_ACTION_OPTIONS,
+  ROBOT_DJ_CAMERA_OPTIONS,
+  ROBOT_DJ_FINISH_OPTIONS,
   SCROLLER_MOTION_OPTIONS,
   SCROLLER_STYLE_OPTIONS,
   SHOCKWAVE_SHAPE_OPTIONS,
@@ -1127,6 +1130,14 @@ function buildEffectExtras(
         vectorModelId: pickRandom(vectorModelIds),
         vectorMotionMode: calm ? pickRandom(['hover', 'orbit'] as const) : pickRandom(VECTOR_MOTION_OPTIONS).id,
       };
+    case 'robotDj':
+      return {
+        theme,
+        robotDjAction: pickRandom(ROBOT_DJ_ACTION_OPTIONS).id,
+        robotDjFinish: pickRandom(ROBOT_DJ_FINISH_OPTIONS).id,
+        robotDjCameraMode: pickRandom(ROBOT_DJ_CAMERA_OPTIONS).id,
+        robotDjOrbitSpeed: round2(randomRange(0.28, 0.72)),
+      };
     case 'spikeBall':
       return {
         theme,
@@ -1380,6 +1391,7 @@ const FX3_POOLS: Record<Exclude<AudioSectionKind, 'silence'>, readonly EffectLay
   buildup: ['speedStreaks', 'laserBeams', 'teslaArcs', 'copperBars', 'bassShockwaves'],
   beat: [
     'bassShockwaves',
+    'robotDj',
     'spikeBall',
     'laserBeams',
     'teslaArcs',
@@ -1540,6 +1552,7 @@ const SINGLE_TRACK_BEAT_POOL: readonly EffectLayerKey[] = [
   'speedStreaks',
   'bassShockwaves',
   'vectorModels',
+  'robotDj',
   'spikeBall',
   'boingBall',
   'copperBars',
@@ -1563,6 +1576,7 @@ const WILD_FX2_EXTRA_POOL: readonly EffectLayerKey[] = [
   'laserBeams',
   'teslaArcs',
   'boingBall',
+  'robotDj',
   'spikeBall',
   'copperBars',
   'vectorBobs',

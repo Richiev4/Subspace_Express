@@ -124,6 +124,9 @@ import {
   IMAGE_WARP_MODE_OPTIONS,
   IMAGE_WARP_COLOR_MODE_OPTIONS,
   IMAGE_WARP_BLEND_MODE_OPTIONS,
+  ROBOT_DJ_ACTION_OPTIONS,
+  ROBOT_DJ_CAMERA_OPTIONS,
+  ROBOT_DJ_FINISH_OPTIONS,
   type AberrationDriveMode,
   type AudioBandAssignment,
   type AudioCueMarker,
@@ -139,6 +142,9 @@ import {
   type MilkdropBlendMode,
   type Plane3dStyle,
   type PostFxEffectKey,
+  type RobotDjActionMode,
+  type RobotDjCameraMode,
+  type RobotDjFinish,
   type ScrollerAudioTarget,
   type ScrollerColorStyle,
   type ScrollerFontCategory,
@@ -241,6 +247,7 @@ const FALLBACK_TUNNEL_EFFECTS: VisualEffectsConfig = {
   warpAberration: true,
   bassShockwaves: true,
   vectorModels: false,
+  robotDj: false,
   spikeBall: false,
   boingBall: false,
   copperBars: false,
@@ -515,6 +522,7 @@ export function TimelineClipEditor({
     const isCityClip = editingClip.effectKey === 'cityFlythrough';
     const isDoomMazeClip = editingClip.effectKey === 'doomMaze';
     const isCloudClip = editingClip.effectKey === 'cloudFlythrough';
+    const isRobotDjClip = editingClip.effectKey === 'robotDj';
     const isSpikeBallClip = editingClip.effectKey === 'spikeBall';
     const isScrollerClip = editingClip.effectKey === 'amigaScroller';
     const isSpectrumClip = editingClip.effectKey === 'spectrumAnalyzer';
@@ -7479,6 +7487,261 @@ export function TimelineClipEditor({
                       className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
                     />
                   </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 3D Robot DJ Controls */}
+          {isRobotDjClip && (
+            <div className="w-full flex flex-col gap-2 pt-1 border-t border-slate-800/80">
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Robot DJ routine"
+                  className="flex flex-wrap items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <span className="text-[11px] text-slate-400 pl-1.5 pr-0.5">Routine</span>
+                  {ROBOT_DJ_ACTION_OPTIONS.map((opt) => {
+                    const active = (editingClip.robotDjAction ?? 'auto') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdateClip(editingClip.id, {
+                            robotDjAction:
+                              opt.id === 'auto' ? undefined : (opt.id as RobotDjActionMode),
+                          })
+                        }
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Robot chassis finish"
+                  className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <span className="text-[11px] text-slate-400 pl-1.5 pr-0.5">Finish</span>
+                  {ROBOT_DJ_FINISH_OPTIONS.map((opt) => {
+                    const active = (editingClip.robotDjFinish ?? 'chrome') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdateClip(editingClip.id, {
+                            robotDjFinish:
+                              opt.id === 'chrome' ? undefined : (opt.id as RobotDjFinish),
+                          })
+                        }
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full border border-white/30"
+                          style={{ backgroundColor: opt.swatch }}
+                        />
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Robot DJ camera angle"
+                  className="flex flex-wrap items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60"
+                >
+                  <span className="text-[11px] text-slate-400 pl-1.5 pr-0.5">Camera</span>
+                  {ROBOT_DJ_CAMERA_OPTIONS.map((opt) => {
+                    const active = (editingClip.robotDjCameraMode ?? 'orbit') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdateClip(editingClip.id, {
+                            robotDjCameraMode:
+                              opt.id === 'orbit' ? undefined : (opt.id as RobotDjCameraMode),
+                          })
+                        }
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={editingClip.robotDjShowStage !== false}
+                  onClick={() =>
+                    onUpdateClip(editingClip.id, {
+                      robotDjShowStage: editingClip.robotDjShowStage === false ? undefined : false,
+                    })
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
+                    editingClip.robotDjShowStage !== false
+                      ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-200'
+                      : 'bg-slate-900/80 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Stage &amp; Speakers
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={editingClip.robotDjSyncWorld !== false}
+                  onClick={() =>
+                    onUpdateClip(editingClip.id, {
+                      robotDjSyncWorld: editingClip.robotDjSyncWorld === false ? undefined : false,
+                    })
+                  }
+                  title="Orbit simultaneous 3D timeline effects together with the Robot DJ camera"
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
+                    editingClip.robotDjSyncWorld !== false
+                      ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-200'
+                      : 'bg-slate-900/80 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Rotate Scene
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(editingClip.robotDjCameraMode ?? 'orbit') === 'orbit' && (
+                  <AnimatableSlider
+                    label="Orbit"
+                    ariaLabel="Robot DJ orbit speed"
+                    paramKey="robotDjOrbitSpeed"
+                    clip={editingClip}
+                    onUpdateClip={onUpdateClip}
+                    min={-1.6}
+                    max={1.6}
+                    step={0.05}
+                    value={editingClip.robotDjOrbitSpeed ?? 0.45}
+                    formatValue={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`}
+                    sliderWidthClass="w-16"
+                    valueWidthClass="w-10"
+                    accentClass="text-cyan-300"
+                    focusRingClass="focus-visible:outline-2 focus-visible:outline-cyan-300"
+                  />
+                )}
+
+                <AnimatableSlider
+                  label="Size"
+                  ariaLabel="Robot DJ scale"
+                  paramKey="robotDjScale"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0.4}
+                  max={2.0}
+                  step={0.05}
+                  value={editingClip.robotDjScale ?? 1.0}
+                  formatValue={(v) => `${v.toFixed(2)}x`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-10"
+                  accentClass="text-cyan-300"
+                  focusRingClass="focus-visible:outline-2 focus-visible:outline-cyan-300"
+                />
+
+                <AnimatableSlider
+                  label="Distance"
+                  ariaLabel="Robot DJ camera distance"
+                  paramKey="robotDjDistance"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={0.6}
+                  max={2.0}
+                  step={0.05}
+                  value={editingClip.robotDjDistance ?? 1.0}
+                  formatValue={(v) => `${v.toFixed(2)}x`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-10"
+                  accentClass="text-cyan-300"
+                  focusRingClass="focus-visible:outline-2 focus-visible:outline-cyan-300"
+                />
+
+                <AnimatableSlider
+                  label="Pos X"
+                  ariaLabel="Robot DJ horizontal position"
+                  paramKey="robotDjPosX"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={editingClip.robotDjPosX ?? 0}
+                  onValueChange={(val) =>
+                    onUpdateClip(editingClip.id, {
+                      robotDjPosX: Math.abs(val) < 0.01 ? undefined : val,
+                    })
+                  }
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-10"
+                  accentClass="text-cyan-300"
+                  focusRingClass="focus-visible:outline-2 focus-visible:outline-cyan-300"
+                />
+
+                <AnimatableSlider
+                  label="Pos Y"
+                  ariaLabel="Robot DJ vertical position"
+                  paramKey="robotDjPosY"
+                  clip={editingClip}
+                  onUpdateClip={onUpdateClip}
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={editingClip.robotDjPosY ?? 0}
+                  onValueChange={(val) =>
+                    onUpdateClip(editingClip.id, {
+                      robotDjPosY: Math.abs(val) < 0.01 ? undefined : val,
+                    })
+                  }
+                  formatValue={(v) => `${Math.round(v * 100)}%`}
+                  sliderWidthClass="w-16"
+                  valueWidthClass="w-10"
+                  accentClass="text-cyan-300"
+                  focusRingClass="focus-visible:outline-2 focus-visible:outline-cyan-300"
+                />
+
+                {(editingClip.robotDjPosX !== undefined ||
+                  editingClip.robotDjPosY !== undefined) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(editingClip.id, {
+                        robotDjPosX: undefined,
+                        robotDjPosY: undefined,
+                      })
+                    }
+                    title="Center Robot DJ in viewport"
+                    className="px-2 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 text-xs font-medium text-slate-300 hover:text-cyan-200 transition cursor-pointer"
+                  >
+                    Center
+                  </button>
                 )}
               </div>
             </div>

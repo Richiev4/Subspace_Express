@@ -500,6 +500,7 @@ export type EffectLayerKey =
   | 'bloomGlow'
   | 'warpAberration'
   | 'vectorModels'
+  | 'robotDj'
   | 'spikeBall'
   | 'boingBall'
   | 'copperBars'
@@ -542,6 +543,7 @@ export const DEFAULT_EFFECT_LAYER_ORDER: EffectLayerKey[] = [
   'vectorBobs',
   'boingBall',
   'fractalCore',
+  'robotDj',
   'spikeBall',
   'teslaArcs',
   'speedStreaks',
@@ -773,6 +775,7 @@ export interface VisualEffectsConfig {
   warpAberration: boolean;
   bassShockwaves: boolean;
   vectorModels: boolean;
+  robotDj: boolean;
   spikeBall: boolean;
   boingBall: boolean;
   copperBars: boolean;
@@ -837,6 +840,39 @@ export type SpikeBallStyle = 'solid' | 'crystal' | 'chrome' | 'wireframe';
 export type SpikeBallSpinMode = 'same' | 'varied';
 export type AudioBandAssignment = 'all' | 'bass' | 'mid' | 'high';
 export type SpikeBallBand = AudioBandAssignment;
+
+export type RobotDjActionMode =
+  | 'auto'
+  | 'scratchLeft'
+  | 'scratchRight'
+  | 'eqTwist'
+  | 'headphoneCue'
+  | 'hype';
+export type RobotDjFinish = 'chrome' | 'gold' | 'pearl';
+export type RobotDjCameraMode = 'orbit' | 'front' | 'decks' | 'behind' | 'side';
+
+export const ROBOT_DJ_ACTION_OPTIONS: { id: RobotDjActionMode; label: string }[] = [
+  { id: 'auto', label: 'Auto Mix' },
+  { id: 'scratchLeft', label: 'Scratch Left' },
+  { id: 'scratchRight', label: 'Scratch Right' },
+  { id: 'eqTwist', label: 'EQ & Fader' },
+  { id: 'headphoneCue', label: 'Cue Deck' },
+  { id: 'hype', label: 'Hands Up' },
+];
+
+export const ROBOT_DJ_FINISH_OPTIONS: { id: RobotDjFinish; label: string; swatch: string }[] = [
+  { id: 'chrome', label: 'Chrome', swatch: '#cbd5e1' },
+  { id: 'gold', label: 'Gold', swatch: '#f59e0b' },
+  { id: 'pearl', label: 'Pearl', swatch: '#c084fc' },
+];
+
+export const ROBOT_DJ_CAMERA_OPTIONS: { id: RobotDjCameraMode; label: string }[] = [
+  { id: 'orbit', label: '360° Orbit' },
+  { id: 'front', label: 'Front' },
+  { id: 'decks', label: 'Decks' },
+  { id: 'behind', label: 'Over Shoulder' },
+  { id: 'side', label: 'Side' },
+];
 
 export const MAX_NUP_INSTANCES = 6;
 
@@ -1802,6 +1838,16 @@ export interface TimelineEffectClip {
   spikeBallAccentColor?: string;
   spikeBallBeatSync?: boolean;
   spikeBallFollowTunnel?: boolean;
+  robotDjAction?: RobotDjActionMode;
+  robotDjFinish?: RobotDjFinish;
+  robotDjCameraMode?: RobotDjCameraMode;
+  robotDjOrbitSpeed?: number;
+  robotDjScale?: number;
+  robotDjDistance?: number;
+  robotDjPosX?: number;
+  robotDjPosY?: number;
+  robotDjShowStage?: boolean;
+  robotDjSyncWorld?: boolean;
   boingStyle?: BoingBallStyle;
   boingScale?: number;
   boingBounceHeight?: number;
@@ -2180,6 +2226,16 @@ export interface EffectLayerRuntimeOverride {
   spikeBallAccentColor?: string;
   spikeBallBeatSync?: boolean;
   spikeBallFollowTunnel?: boolean;
+  robotDjAction?: RobotDjActionMode;
+  robotDjFinish?: RobotDjFinish;
+  robotDjCameraMode?: RobotDjCameraMode;
+  robotDjOrbitSpeed?: number;
+  robotDjScale?: number;
+  robotDjDistance?: number;
+  robotDjPosX?: number;
+  robotDjPosY?: number;
+  robotDjShowStage?: boolean;
+  robotDjSyncWorld?: boolean;
   fadeFactor?: number;
   fadeInProgress?: number;
   fadeOutProgress?: number;
@@ -2572,6 +2628,16 @@ export function hasClipCustomSettings(clip: TimelineEffectClip): boolean {
     clip.beatSync !== undefined ||
     clip.spikeBallBeatSync !== undefined ||
     clip.spikeBallFollowTunnel !== undefined ||
+    clip.robotDjAction !== undefined ||
+    clip.robotDjFinish !== undefined ||
+    clip.robotDjCameraMode !== undefined ||
+    clip.robotDjOrbitSpeed !== undefined ||
+    clip.robotDjScale !== undefined ||
+    clip.robotDjDistance !== undefined ||
+    clip.robotDjPosX !== undefined ||
+    clip.robotDjPosY !== undefined ||
+    clip.robotDjShowStage !== undefined ||
+    clip.robotDjSyncWorld !== undefined ||
     clip.boingStyle !== undefined ||
     clip.boingScale !== undefined ||
     clip.boingBounceHeight !== undefined ||
@@ -3101,6 +3167,7 @@ export const EFFECT_TRACK_ORDER: EffectLayerKey[] = [
   'cityFlythrough',
   'doomMaze',
   'vectorModels',
+  'robotDj',
   'spikeBall',
   'boingBall',
   'copperBars',
@@ -3206,6 +3273,17 @@ export const EFFECT_TRACK_META: Record<EffectLayerKey, EffectTrackMeta> = {
     handleClass: 'bg-lime-300 hover:bg-lime-200',
     textClass: 'text-lime-100',
     dotClass: 'bg-lime-400',
+  },
+  robotDj: {
+    key: 'robotDj',
+    label: '3D Robot DJ',
+    shortLabel: 'Robot DJ',
+    category: 'Geometry',
+    barActiveClass: 'bg-cyan-500/30 border border-cyan-400/70',
+    barInactiveClass: 'bg-cyan-500/12 border border-cyan-500/30',
+    handleClass: 'bg-cyan-300 hover:bg-cyan-200',
+    textClass: 'text-cyan-100',
+    dotClass: 'bg-cyan-400',
   },
   spikeBall: {
     key: 'spikeBall',

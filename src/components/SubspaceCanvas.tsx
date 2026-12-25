@@ -30,6 +30,7 @@ import {
   CrtGlitchShader,
 } from '../graphics/modernEffectsSystem';
 import { createSpikeBallSystem, type SpikeBallSystem } from '../graphics/spikeBallSystem';
+import { createRobotDjSystem } from '../graphics/robotDjSystem';
 import { createStarfieldSystem } from '../graphics/starfieldSystem';
 import { createClipPostFxComposer } from '../graphics/clipPostFxComposer';
 import { createTunnelSystem } from '../graphics/tunnelSystem';
@@ -377,6 +378,9 @@ export function SubspaceCanvas({
 
     // 2a-ter. Audio-Reactive 3D Spike Ball System Pool (supports multiple overlapping clips)
     const spikeBallPool: SpikeBallSystem[] = [createSpikeBallSystem(scene)];
+    const robotDjSystem = createRobotDjSystem(scene);
+    const _savedOrbitCamPos = new THREE.Vector3();
+    const _savedOrbitCamQuat = new THREE.Quaternion();
     const beatSyncTracker = createBeatSyncTracker();
 
     // 2a-quater. Retro Amiga & Modern Demoscene 3D Effect Systems
@@ -722,6 +726,7 @@ export function SubspaceCanvas({
       boingBall: 64.5,
       vectorModels: 65,
       fractalCore: 65.5,
+      robotDj: 65.8,
       spikeBall: 66,
       teslaArcs: 68,
       speedStreaks: 70,
@@ -1048,6 +1053,7 @@ export function SubspaceCanvas({
             warpAberration: false,
             bassShockwaves: false,
             vectorModels: false,
+            robotDj: false,
             spikeBall: false,
             boingBall: false,
             copperBars: false,
@@ -1329,6 +1335,16 @@ export function SubspaceCanvas({
               spikeBallAccentColor: activeClip.spikeBallAccentColor,
               spikeBallBeatSync: activeClip.spikeBallBeatSync,
               spikeBallFollowTunnel: activeClip.spikeBallFollowTunnel,
+              robotDjAction: activeClip.robotDjAction,
+              robotDjFinish: activeClip.robotDjFinish,
+              robotDjCameraMode: activeClip.robotDjCameraMode,
+              robotDjOrbitSpeed: activeClip.robotDjOrbitSpeed,
+              robotDjScale: activeClip.robotDjScale,
+              robotDjDistance: activeClip.robotDjDistance,
+              robotDjPosX: activeClip.robotDjPosX,
+              robotDjPosY: activeClip.robotDjPosY,
+              robotDjShowStage: activeClip.robotDjShowStage,
+              robotDjSyncWorld: activeClip.robotDjSyncWorld,
               fadeFactor,
               fadeInProgress,
               fadeOutProgress,
@@ -2303,6 +2319,7 @@ export function SubspaceCanvas({
             }
           }
         }
+        let shockwavePeakPulse = 0;
         for (let i = 0; i < shockwaves.length; i++) {
           const sw = shockwaves[i];
           if (!sw.active) continue;
@@ -2350,6 +2367,9 @@ export function SubspaceCanvas({
           sw.material.opacity = sw.reverse
             ? Math.min(1.0, Math.pow(t, 0.45) * (1.0 - Math.pow(t, 4)) * 0.9 * shockIntensity)
             : Math.min(1.0, (1.0 - t) * (1.0 - t) * 0.85 * shockIntensity);
+          if (sw.material.opacity > shockwavePeakPulse) {
+            shockwavePeakPulse = sw.material.opacity;
+          }
         }
 
         // Update Independent 3D Starfield System
@@ -2611,6 +2631,7 @@ export function SubspaceCanvas({
             ? lastActiveRingsOrder
             : layerOrderMap.tunnelRings;
         const vectorOrder = layerOrderMap.vectorModels;
+        const robotDjOrder = layerOrderMap.robotDj;
         const spikeBallOrder = layerOrderMap.spikeBall;
         const planeOrder = layerOrderMap.plane3d;
         const cloudOrder = layerOrderMap.cloudFlythrough;
@@ -2646,6 +2667,7 @@ export function SubspaceCanvas({
           ((activeEffects.tunnelRings || tunnelState.ringsActive) && order > ringsOrder) ||
           (activeEffects.warpPortals && order > portalOrder) ||
           (activeEffects.vectorModels && order > vectorOrder) ||
+          (activeEffects.robotDj && order > robotDjOrder) ||
           (activeEffects.spikeBall && order > spikeBallOrder) ||
           (activeEffects.speedStreaks && order > streakOrder) ||
           (activeEffects.bassShockwaves && order > shockOrder);
@@ -2912,6 +2934,65 @@ export function SubspaceCanvas({
               spikeCompanionActive && i === spikeBallRuns.length - 1 ? true : spikeBallDepthTest,
           });
         }
+
+        const robotDjOverride = clipOverrides.robotDj;
+        const robotDjPalette = robotDjOverride?.theme
+          ? THEME_PALETTES[robotDjOverride.theme]
+          : activePalette;
+        const djLaserOv = clipOverrides.laserBeams;
+        const djTeslaOv = clipOverrides.teslaArcs;
+        const djLaserPal = djLaserOv?.theme ? THEME_PALETTES[djLaserOv.theme] : activePalette;
+        const djTeslaPal = djTeslaOv?.theme ? THEME_PALETTES[djTeslaOv.theme] : activePalette;
+        const robotDjResult = robotDjSystem.update({
+          enabled: activeEffects.robotDj,
+          camera,
+          delta,
+          elapsed,
+          metrics: applyBeatSyncMetrics(
+            metrics,
+            isClipBeatSynced(robotDjOverride),
+            beatSyncState,
+          ),
+          frequencyData: spikeBallFreqData,
+          beatPulse: spikeBallBeatPulse,
+          reducedMotion,
+          palette: robotDjPalette,
+          actionMode: robotDjOverride?.robotDjAction,
+          finish: robotDjOverride?.robotDjFinish,
+          cameraMode: robotDjOverride?.robotDjCameraMode,
+          orbitSpeed: robotDjOverride?.robotDjOrbitSpeed,
+          scale: robotDjOverride?.robotDjScale,
+          distance: robotDjOverride?.robotDjDistance,
+          posX: robotDjOverride?.robotDjPosX,
+          posY: robotDjOverride?.robotDjPosY,
+          showStage: robotDjOverride?.robotDjShowStage,
+          fadeFactor: robotDjOverride?.fadeFactor,
+          intensity: robotDjOverride?.intensity,
+          reactivity: robotDjOverride?.reactivity,
+          renderOrder: robotDjOrder,
+          depthTest: !hasDepthWriterBelow(robotDjOrder),
+          syncWorldCamera: robotDjOverride?.robotDjSyncWorld !== false,
+          stageLighting: {
+            laserActive: activeEffects.laserBeams,
+            laserPrimaryColor:
+              djLaserOv?.laserPrimaryColor ??
+              `#${djLaserPal.tunnelHex.toString(16).padStart(6, '0')}`,
+            laserAccentColor:
+              djLaserOv?.laserAccentColor ??
+              `#${djLaserPal.accentHex.toString(16).padStart(6, '0')}`,
+            laserIntensity: djLaserOv?.intensity ?? 1.0,
+            laserSpeed: djLaserOv?.laserSpeed ?? 1.0,
+            teslaActive: activeEffects.teslaArcs,
+            teslaColor:
+              djTeslaOv?.teslaPrimaryColor ??
+              `#${djTeslaPal.tunnelHex.toString(16).padStart(6, '0')}`,
+            teslaIntensity: djTeslaOv?.intensity ?? 1.0,
+            shockwavePulse: activeEffects.bassShockwaves ? shockwavePeakPulse : 0,
+            shockwaveColor:
+              shockColorHex ??
+              `#${(shockPalette ?? activePalette).accentHex.toString(16).padStart(6, '0')}`,
+          },
+        });
 
         const boingCompanionActive =
           !activeEffects.boingBall && companionEffect === 'boingBall';
@@ -3181,6 +3262,24 @@ export function SubspaceCanvas({
           (laserCompanionActive || fractalCompanionActive || teslaCompanionActive
             ? cityOverride?.theme
             : undefined);
+        const djStageGuide = robotDjResult.active ? robotDjResult.stageGuide : undefined;
+        const laserOrderResolved = djStageGuide
+          ? Math.max(layerOrderMap.laserBeams, robotDjOrder + 0.6)
+          : laserCompanionActive
+            ? cityOrder + 5
+            : layerOrderMap.laserBeams;
+        const swarmOrderResolved = djStageGuide
+          ? Math.max(layerOrderMap.particleSwarm, robotDjOrder + 0.7)
+          : layerOrderMap.particleSwarm;
+        const teslaOrderResolved = djStageGuide
+          ? Math.max(layerOrderMap.teslaArcs, robotDjOrder + 0.8)
+          : teslaCompanionActive
+            ? cityOrder + 5
+            : layerOrderMap.teslaArcs;
+        const shockOrderResolved = djStageGuide
+          ? Math.max(shockOrder, robotDjOrder + 0.9)
+          : shockOrder;
+
         modernEffectsSystem.update({
           camera,
           delta,
@@ -3189,6 +3288,7 @@ export function SubspaceCanvas({
           reducedMotion,
           palette: modernTheme ? THEME_PALETTES[modernTheme] : activePalette,
           cityGuide,
+          robotDjGuide: djStageGuide,
           laserBeams: {
             enabled: activeEffects.laserBeams || laserCompanionActive,
             layout: laserOv?.laserLayout,
@@ -3215,10 +3315,11 @@ export function SubspaceCanvas({
               isClipBeatSynced(laserCompanionActive ? cityOverride : laserOv),
               beatSyncState,
             ),
-            renderOrder: laserCompanionActive ? cityOrder + 5 : layerOrderMap.laserBeams,
-            depthTest: laserCompanionActive
-              ? true
-              : depthTestFor3dInCity(layerOrderMap.laserBeams),
+            renderOrder: laserOrderResolved,
+            depthTest:
+              djStageGuide || laserCompanionActive
+                ? true
+                : depthTestFor3dInCity(layerOrderMap.laserBeams),
           },
           fractalCore: {
             enabled: activeEffects.fractalCore || fractalCompanionActive,
@@ -3264,8 +3365,8 @@ export function SubspaceCanvas({
             metrics: applyBeatSyncMetrics(metrics, isClipBeatSynced(swarmOv), beatSyncState),
             enterProgress: swarmOv?.fadeInProgress,
             exitProgress: swarmOv?.fadeOutProgress,
-            renderOrder: layerOrderMap.particleSwarm,
-            depthTest: depthTestFor3dInCity(layerOrderMap.particleSwarm),
+            renderOrder: swarmOrderResolved,
+            depthTest: djStageGuide ? true : depthTestFor3dInCity(layerOrderMap.particleSwarm),
           },
           teslaArcs: {
             enabled: activeEffects.teslaArcs || teslaCompanionActive,
@@ -3286,20 +3387,41 @@ export function SubspaceCanvas({
               isClipBeatSynced(teslaCompanionActive ? cityOverride : teslaOv),
               beatSyncState,
             ),
-            renderOrder: teslaCompanionActive ? cityOrder + 5 : layerOrderMap.teslaArcs,
-            depthTest: teslaCompanionActive
-              ? true
-              : depthTestFor3dInCity(layerOrderMap.teslaArcs),
+            renderOrder: teslaOrderResolved,
+            depthTest:
+              djStageGuide || teslaCompanionActive
+                ? true
+                : depthTestFor3dInCity(layerOrderMap.teslaArcs),
           },
         });
 
         speedStreaks.renderOrder = streakOrder;
         streakMat.depthTest = !hasDepthWriterBelow(streakOrder);
 
-        const shockDepthTest = !hasDepthWriterBelow(shockOrder);
-        for (let i = 0; i < shockwaves.length; i++) {
-          shockwaves[i].mesh.renderOrder = shockOrder;
-          shockwaves[i].material.depthTest = shockDepthTest;
+        const shockDepthTest = djStageGuide ? true : !hasDepthWriterBelow(shockOrder);
+        if (djStageGuide && activeEffects.bassShockwaves) {
+          _tmpVecA.set(0, 0.12 * djStageGuide.stageScale, 0).applyQuaternion(djStageGuide.stageQuaternion);
+          for (let i = 0; i < shockwaves.length; i++) {
+            const sw = shockwaves[i];
+            if (sw.active) {
+              const t = Math.min(1, sw.age / Math.max(0.001, sw.maxAge));
+              const u = sw.reverse ? 1.0 - t : t;
+              sw.mesh.position.copy(djStageGuide.stagePosition).add(_tmpVecA);
+              sw.mesh.quaternion.copy(djStageGuide.stageQuaternion);
+              sw.mesh.rotateX(Math.PI * 0.5);
+              if (sw.spinAngle !== 0) sw.mesh.rotateZ(sw.spinAngle);
+              sw.mesh.scale.setScalar(
+                (0.55 + u * 4.8 * shockMaxRadius) * djStageGuide.stageScale * sw.scaleFactor,
+              );
+            }
+            sw.mesh.renderOrder = shockOrderResolved;
+            sw.material.depthTest = true;
+          }
+        } else {
+          for (let i = 0; i < shockwaves.length; i++) {
+            shockwaves[i].mesh.renderOrder = shockOrder;
+            shockwaves[i].material.depthTest = shockDepthTest;
+          }
         }
 
         const hasDepthWriterBelowTunnel =
@@ -3308,6 +3430,7 @@ export function SubspaceCanvas({
           (activeEffects.doomMaze && tunnelOrder > doomOrder) ||
           (activeEffects.vectorModels && tunnelOrder > vectorOrder) ||
           (activeEffects.boingBall && tunnelOrder > layerOrderMap.boingBall) ||
+          (activeEffects.robotDj && tunnelOrder > robotDjOrder) ||
           (activeEffects.spikeBall && tunnelOrder > spikeBallOrder) ||
           (activeEffects.fractalCore && tunnelOrder > layerOrderMap.fractalCore);
 
@@ -3590,14 +3713,14 @@ export function SubspaceCanvas({
           },
           {
             objects: [modernEffectsSystem.layerGroups.laserBeams],
-            order: layerOrderMap.laserBeams,
+            order: laserOrderResolved,
             postFx: clipOverrides.laserBeams?.postFx,
             fadeFactor: clipOverrides.laserBeams?.fadeFactor ?? 1,
             additive: true,
           },
           {
             objects: [modernEffectsSystem.layerGroups.particleSwarm],
-            order: layerOrderMap.particleSwarm,
+            order: swarmOrderResolved,
             postFx: clipOverrides.particleSwarm?.postFx,
             fadeFactor: clipOverrides.particleSwarm?.fadeFactor ?? 1,
             additive: true,
@@ -3638,8 +3761,15 @@ export function SubspaceCanvas({
             additive: false,
           },
           {
+            objects: [robotDjSystem.group],
+            order: layerOrderMap.robotDj,
+            postFx: clipOverrides.robotDj?.postFx,
+            fadeFactor: clipOverrides.robotDj?.fadeFactor ?? 1,
+            additive: false,
+          },
+          {
             objects: [modernEffectsSystem.layerGroups.teslaArcs],
-            order: layerOrderMap.teslaArcs,
+            order: teslaOrderResolved,
             postFx: clipOverrides.teslaArcs?.postFx,
             fadeFactor: clipOverrides.teslaArcs?.fadeFactor ?? 1,
             additive: true,
@@ -3653,7 +3783,7 @@ export function SubspaceCanvas({
           },
           {
             objects: shockwaveMeshes,
-            order: layerOrderMap.bassShockwaves,
+            order: shockOrderResolved,
             postFx: clipOverrides.bassShockwaves?.postFx,
             fadeFactor: clipOverrides.bassShockwaves?.fadeFactor ?? 1,
             additive: true,
@@ -3675,6 +3805,15 @@ export function SubspaceCanvas({
           (entry) =>
             hasActiveClipPostFx(entry.postFx) && entry.objects.some((obj) => obj.visible),
         );
+
+        const applyRobotDjOrbitCam = robotDjResult.active && robotDjResult.syncWorldCamera;
+        if (applyRobotDjOrbitCam) {
+          _savedOrbitCamPos.copy(camera.position);
+          _savedOrbitCamQuat.copy(camera.quaternion);
+          camera.position.copy(robotDjResult.orbitCameraPos);
+          camera.quaternion.copy(robotDjResult.orbitCameraQuat);
+          camera.updateMatrixWorld(true);
+        }
 
         if (!hasAny3dClipPostFx) {
           if (usePostProcessing) {
@@ -3791,6 +3930,12 @@ export function SubspaceCanvas({
           });
           composer.render();
           renderPass.enabled = true;
+        }
+
+        if (applyRobotDjOrbitCam) {
+          camera.position.copy(_savedOrbitCamPos);
+          camera.quaternion.copy(_savedOrbitCamQuat);
+          camera.updateMatrixWorld(true);
         }
 
         const spectrumOverride = clipOverrides.spectrumAnalyzer;
@@ -4056,6 +4201,7 @@ export function SubspaceCanvas({
       doomMazeSystem.dispose();
       cloudFlythroughSystem.dispose();
       spikeBallPool.forEach((sys) => sys.dispose());
+      robotDjSystem.dispose();
       retroEffectsSystem.dispose();
       modernEffectsSystem.dispose();
       milkdropSystem.dispose();

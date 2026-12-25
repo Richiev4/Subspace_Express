@@ -37,6 +37,7 @@ export function buildRecommendedEffects(tier: GpuTier): VisualEffectsConfig {
   const extraDefaults = {
     cityFlythrough: false,
     doomMaze: false,
+    robotDj: false,
     cloudFlythrough: false,
     boingBall: false,
     copperBars: false,
